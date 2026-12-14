@@ -124,6 +124,25 @@ namespace AbyssGame
                 _ambSource.Stop();
         }
 
+        public void PrewarmAmbience(string clipName)
+        {
+            if (string.IsNullOrEmpty(clipName) || _ambCache.ContainsKey(clipName)) return;
+            _ambCache[clipName] = Resources.Load<AudioClip>("Audio/" + clipName);
+        }
+
+        public void PrewarmMusic(GameMusic music)
+        {
+            if (music == GameMusic.None || _bgmCache.ContainsKey(music)) return;
+            var clip = Resources.Load<AudioClip>("Audio/bgm_" + music.ToString().ToLowerInvariant());
+            if (clip == null) clip = BuildProceduralMusic(music);
+            _bgmCache[music] = clip;
+        }
+
+        public void PrewarmSfx(GameSfx sfx)
+        {
+            GetOrBuildSfx(sfx);
+        }
+
         public void PlayMusic(GameMusic music)
         {
             if (music == _currentMusic && _bgmSource.isPlaying) return;

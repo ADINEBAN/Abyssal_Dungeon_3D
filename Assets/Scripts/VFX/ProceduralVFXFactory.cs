@@ -10,6 +10,8 @@ namespace AbyssalDungeon.VFX
                 return EnvironmentVfxFactory.CreateEnvironmentVfx(type);
             if (WeaponVfxFactory.IsWeaponVfx(type))
                 return WeaponVfxFactory.CreateWeaponVfx(type);
+            if (type == VFXType.DodgeTrail)
+                return CreateDodgeSmokeVFX();
 
             GameObject go = new GameObject($"VFX_{type}");
             ParticleSystem ps = go.AddComponent<ParticleSystem>();
@@ -62,6 +64,13 @@ namespace AbyssalDungeon.VFX
             if (urpParticle == null) urpParticle = Shader.Find("Particles/Standard Unlit");
             var mat = new Material(urpParticle);
             mat.enableInstancing = true;
+            if (mat.HasProperty("_Surface")) mat.SetFloat("_Surface", 1f); // Transparent (never opaque square!)
+            if (mat.HasProperty("_Blend")) mat.SetFloat("_Blend", 0f);
+            if (mat.HasProperty("_SrcBlend")) mat.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            if (mat.HasProperty("_DstBlend")) mat.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            if (mat.HasProperty("_ZWrite")) mat.SetFloat("_ZWrite", 0f);
+            mat.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            mat.renderQueue = 3000;
 
             // Load matching rich VFX texture for the effect
             Texture2D tex = null;
@@ -79,7 +88,13 @@ namespace AbyssalDungeon.VFX
             }
             else if (type == VFXType.Magic)
             {
-                tex = Resources.Load<Texture2D>("VFX/Textures/T_Vfx_NovaWave");
+                tex = Resources.Load<Texture2D>("VFX/Textures/T_Vfx_EmberSpark")
+                   ?? Resources.Load<Texture2D>("VFX/Textures/T_Vfx_StarFlare");
+            }
+            else
+            {
+                tex = Resources.Load<Texture2D>("VFX/Textures/T_Vfx_GothicSmoke")
+                   ?? Resources.Load<Texture2D>("VFX/Textures/T_Vfx_EmberSpark");
             }
 
             if (tex != null)
@@ -295,6 +310,226 @@ namespace AbyssalDungeon.VFX
             emission.rateOverTime = 10f;
         }
         
+        private static GameObject CreateDodgeSmokeVFX()
+        {
+            var root = new GameObject("VFX_DodgeTrail");
+            root.SetActive(false); // Prevent ParticleSystem auto-play during template construction
+
+            // Layer 1: Dense billowing dark Gothic charcoal smoke (TwoColors so tintOverride never washes it into a neon square)
+            {
+                var go = new GameObject("DodgeSmokeBillow");
+                go.transform.SetParent(root.transform, false);
+                var ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.duration = 0.72f;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 16;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.42f, 0.70f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.35f, 1.05f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.62f, 1.10f);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                main.gravityModifier = -0.18f;
+                main.startColor = new ParticleSystem.MinMaxGradient(
+                    new Color(0.56f, 0.54f, 0.60f, 0.82f),
+                    new Color(0.32f, 0.30f, 0.36f, 0.76f));
+
+                var em = ps.emission;
+                em.rateOverTime = 0f;
+                em.SetBursts(new[] { new ParticleSystem.Burst(0f, 8) });
+
+                var shape = ps.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Box;
+                shape.scale = new Vector3(0.42f, 1.05f, 0.42f);
+
+                // Strictly keep x, y, z in identical TwoConstants mode (required by Unity native ParticleSystem!)
+                var vel = ps.velocityOverLifetime;
+                vel.enabled = true;
+                vel.space = ParticleSystemSimulationSpace.Local;
+                vel.x = new ParticleSystem.MinMaxCurve(-0.22f, 0.22f);
+                vel.y = new ParticleSystem.MinMaxCurve(0.15f, 0.55f);
+                vel.z = new ParticleSystem.MinMaxCurve(-1.10f, -0.30f);
+
+                var rot = ps.rotationOverLifetime;
+                rot.enabled = true;
+                rot.z = new ParticleSystem.MinMaxCurve(-1.25f, 1.25f);
+
+                var noise = ps.noise;
+                noise.enabled = true;
+                noise.quality = ParticleSystemNoiseQuality.Low;
+                noise.strength = 0.35f;
+                noise.frequency = 1.4f;
+                noise.scrollSpeed = 0.6f;
+
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                    new Keyframe(0.00f, 0.52f),
+                    new Keyframe(0.32f, 1.22f),
+                    new Keyframe(1.00f, 1.78f)));
+
+                var col = ps.colorOverLifetime;
+                col.enabled = true;
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[]
+                    {
+                        new GradientColorKey(new Color(0.88f, 0.86f, 0.92f), 0f),
+                        new GradientColorKey(new Color(0.58f, 0.56f, 0.62f), 0.45f),
+                        new GradientColorKey(new Color(0.28f, 0.26f, 0.32f), 1f)
+                    },
+                    new[]
+                    {
+                        new GradientAlphaKey(0f, 0f),
+                        new GradientAlphaKey(0.88f, 0.14f),
+                        new GradientAlphaKey(0.52f, 0.58f),
+                        new GradientAlphaKey(0f, 1f)
+                    });
+                col.color = new ParticleSystem.MinMaxGradient(grad);
+
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.renderMode = ParticleSystemRenderMode.Billboard;
+                r.sharedMaterial = EnvironmentVfxFactory.GetParticleMat(
+                    "M_Vfx_DodgeSmokeDark",
+                    "T_Vfx_GothicSmoke",
+                    new Color(0.76f, 0.74f, 0.80f, 0.86f),
+                    new Color(0.12f, 0.11f, 0.16f, 0.92f),
+                    1.08f,
+                    new Vector2(0.05f, 0.14f),
+                    distortion: 0.08f,
+                    edgeSoftness: 0.58f,
+                    radialFade: 1.0f);
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+
+            // Layer 2: Soft class-tinted ethereal mist wisps woven through the dark smoke
+            {
+                var go = new GameObject("DodgeSmokeClassMist");
+                go.transform.SetParent(root.transform, false);
+                var ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.duration = 0.55f;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 10;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.48f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.25f, 0.85f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.55f, 0.95f);
+                main.startRotation = new ParticleSystem.MinMaxCurve(0f, Mathf.PI * 2f);
+                main.gravityModifier = -0.10f;
+                main.startColor = new Color(0.62f, 0.60f, 0.68f, 0.36f); // Single Color -> gently accepts class tintOverride
+
+                var em = ps.emission;
+                em.rateOverTime = 0f;
+                em.SetBursts(new[] { new ParticleSystem.Burst(0f, 5) });
+
+                var shape = ps.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Box;
+                shape.scale = new Vector3(0.36f, 0.90f, 0.36f);
+
+                var rot = ps.rotationOverLifetime;
+                rot.enabled = true;
+                rot.z = new ParticleSystem.MinMaxCurve(-1.6f, 1.6f);
+
+                var sol = ps.sizeOverLifetime;
+                sol.enabled = true;
+                sol.size = new ParticleSystem.MinMaxCurve(1f, new AnimationCurve(
+                    new Keyframe(0f, 0.58f),
+                    new Keyframe(0.4f, 1.15f),
+                    new Keyframe(1f, 1.55f)));
+
+                var col = ps.colorOverLifetime;
+                col.enabled = true;
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.65f, 0.65f, 0.72f), 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.46f, 0.18f), new GradientAlphaKey(0f, 1f) });
+                col.color = new ParticleSystem.MinMaxGradient(grad);
+
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.renderMode = ParticleSystemRenderMode.Billboard;
+                r.sharedMaterial = EnvironmentVfxFactory.GetParticleMat(
+                    "M_Vfx_DodgeSmokeTint",
+                    "T_Vfx_GroundFogWisp",
+                    new Color(0.88f, 0.88f, 0.94f, 0.55f),
+                    new Color(0.18f, 0.16f, 0.22f, 0.68f),
+                    1.05f,
+                    new Vector2(-0.08f, 0.10f),
+                    distortion: 0.07f,
+                    edgeSoftness: 0.60f,
+                    radialFade: 1.0f);
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+
+            // Layer 3: Fine drifting ash motes swirling out of the smoke cloud
+            {
+                var go = new GameObject("DodgeSmokeAshMotes");
+                go.transform.SetParent(root.transform, false);
+                var ps = go.AddComponent<ParticleSystem>();
+                ps.Stop(true, ParticleSystemStopBehavior.StopEmittingAndClear);
+                var main = ps.main;
+                main.playOnAwake = false;
+                main.loop = false;
+                main.duration = 0.55f;
+                main.simulationSpace = ParticleSystemSimulationSpace.World;
+                main.maxParticles = 10;
+                main.startLifetime = new ParticleSystem.MinMaxCurve(0.28f, 0.52f);
+                main.startSpeed = new ParticleSystem.MinMaxCurve(0.6f, 1.8f);
+                main.startSize = new ParticleSystem.MinMaxCurve(0.05f, 0.11f);
+                main.gravityModifier = -0.25f;
+                main.startColor = new ParticleSystem.MinMaxGradient(
+                    new Color(0.95f, 0.90f, 0.78f, 0.85f),
+                    new Color(0.68f, 0.64f, 0.72f, 0.75f));
+
+                var em = ps.emission;
+                em.rateOverTime = 0f;
+                em.SetBursts(new[] { new ParticleSystem.Burst(0f, 7) });
+
+                var shape = ps.shape;
+                shape.enabled = true;
+                shape.shapeType = ParticleSystemShapeType.Sphere;
+                shape.radius = 0.35f;
+
+                var noise = ps.noise;
+                noise.enabled = true;
+                noise.quality = ParticleSystemNoiseQuality.Low;
+                noise.strength = 0.50f;
+                noise.frequency = 2.2f;
+
+                var col = ps.colorOverLifetime;
+                col.enabled = true;
+                var grad = new Gradient();
+                grad.SetKeys(
+                    new[] { new GradientColorKey(Color.white, 0f), new GradientColorKey(new Color(0.7f, 0.65f, 0.6f), 1f) },
+                    new[] { new GradientAlphaKey(0f, 0f), new GradientAlphaKey(0.85f, 0.15f), new GradientAlphaKey(0f, 1f) });
+                col.color = new ParticleSystem.MinMaxGradient(grad);
+
+                var r = go.GetComponent<ParticleSystemRenderer>();
+                r.renderMode = ParticleSystemRenderMode.Billboard;
+                r.sharedMaterial = EnvironmentVfxFactory.GetAdditiveMat(
+                    "M_Vfx_DodgeSmokeAsh",
+                    "T_Vfx_EmberSpark",
+                    new Color(1.65f, 1.55f, 1.38f, 1f),
+                    new Color(0.72f, 0.66f, 0.58f, 1f),
+                    1.0f,
+                    Vector2.zero,
+                    radialFade: 1.0f);
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                r.receiveShadows = false;
+            }
+
+            root.AddComponent<AbyssGame.ScalableVfxResponder>();
+            return root;
+        }
+
         private static void CreateDefaultVFX(ParticleSystem ps)
         {
             var main = ps.main;

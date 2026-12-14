@@ -224,63 +224,18 @@ namespace AbyssalDungeon.VFX
                 sRend.mesh = spearMesh;
                 sRend.alignment = ParticleSystemRenderSpace.Local;
             }
-
-            // Sonic collar ring at hilt
-            var ring = AddParticleChild(root.transform, "ThrustSonicCollar", loop: false, maxParticles: 2, duration: 0.28f);
-            var rm = ring.main;
-            rm.startLifetime = 0.22f;
-            rm.startSpeed = 0f;
-            rm.startSize = 1.45f;
-            rm.startColor = new Color(1.0f, 0.88f, 0.55f, 0.88f);
-            SetBurst(ring, 0f, 1);
-            AddSizeCurve(ring, 0.35f, 1.0f, 1.35f);
-            AddAlphaFade(ring, 0.95f, 0.65f, 0f);
-            var rRend = SetRenderer(ring, EnvironmentVfxFactory.GetAdditiveMat("M_Env_ShockRingGold", "T_Vfx_ShockRing",
-                new Color(1.65f, 1.05f, 0.32f, 1f), new Color(1.25f, 0.28f, 0.08f, 1f), 1.1f, Vector2.zero, 1f),
-                ParticleSystemRenderMode.Billboard);
-            rRend.alignment = ParticleSystemRenderSpace.Local;
         }
 
         private static void BuildShieldBlockAegis(GameObject root)
         {
-            Mesh aegisMesh = LoadWeaponMesh("SM_Vfx_WpnShieldAegis");
-            var dome = AddParticleChild(root.transform, "AegisBarrier3D", loop: false, maxParticles: 2, duration: 0.42f);
-            var dm = dome.main;
-            dm.startLifetime = 0.34f;
-            dm.startSpeed = 0f;
-            dm.startSize = 1.05f;
-            dm.startColor = new Color(1.0f, 0.88f, 0.48f, 0.92f);
-            SetBurst(dome, 0f, 1);
-            AddSizeCurve(dome, 0.78f, 1.05f, 1.12f);
-            AddAlphaFade(dome, 1.0f, 0.78f, 0f);
-            var dRend = SetRenderer(dome, GetWeaponAuraMaterial("M_Wpn_ShieldAegis", "T_Vfx_WpnAegisHex",
-                new Color(1.95f, 1.65f, 0.72f, 1f), new Color(0.85f, 0.55f, 0.18f, 1f), Vector2.zero, 1.25f, 0.004f),
-                aegisMesh != null ? ParticleSystemRenderMode.Mesh : ParticleSystemRenderMode.Billboard);
-            if (aegisMesh != null)
-            {
-                dRend.mesh = aegisMesh;
-                dRend.alignment = ParticleSystemRenderSpace.Local;
-            }
-
-            // Outward metallic/holy deflection sparks
-            AddArcSparks(root.transform, "BlockDeflectSparks", count: 12, radius: 0.35f, speed: 6.2f, VfxQualityOption.Low);
+            // Clean metallic/holy deflection sparks only (no hexagonal/spiderweb barrier dome!)
+            AddArcSparks(root.transform, "BlockDeflectSparks", count: 12, radius: 0.32f, speed: 5.8f, VfxQualityOption.Low);
         }
 
         private static void BuildPoiseShatter(GameObject root)
         {
-            // Expanding golden-crimson shatter lines decal
-            var shatter = AddParticleChild(root.transform, "PoiseShatterRing", loop: false, maxParticles: 2, duration: 0.55f);
-            var sm = shatter.main;
-            sm.startLifetime = 0.45f;
-            sm.startSpeed = 0f;
-            sm.startSize = 3.4f;
-            sm.startColor = new Color(1.0f, 0.78f, 0.25f, 0.95f);
-            SetBurst(shatter, 0f, 1);
-            AddSizeCurve(shatter, 0.28f, 1.0f, 1.28f);
-            AddAlphaFade(shatter, 1.0f, 0.75f, 0f);
-            SetRenderer(shatter, EnvironmentVfxFactory.GetAdditiveMat("M_Wpn_PoiseShatterLines", "T_Vfx_ShatterLines",
-                new Color(1.95f, 1.55f, 0.55f, 1f), new Color(1.35f, 0.28f, 0.12f, 1f), 1.15f, Vector2.zero, 1f),
-                ParticleSystemRenderMode.Billboard);
+            // Clean 3D armor/crystal shatter shards + sparks only (no spiderweb crack billboard!)
+            AddArcSparks(root.transform, "PoiseBreakSparks", count: 12, radius: 0.28f, speed: 6.4f, VfxQualityOption.Low);
 
             // 3D Crystal/Armor shard burst
             Mesh shardMesh = LoadWeaponMesh("SM_Vfx_WpnSpellBoltCore") ?? EnvironmentVfxFactory.LoadVfxMesh("SM_Vfx_StoneDebris");
@@ -348,19 +303,7 @@ namespace AbyssalDungeon.VFX
 
         private static void BuildSpellImpact(GameObject root)
         {
-            var nova = AddParticleChild(root.transform, "SpellImpactNova", loop: false, maxParticles: 2, duration: 0.35f);
-            var nm = nova.main;
-            nm.startLifetime = 0.28f;
-            nm.startSpeed = 0f;
-            nm.startSize = 1.95f;
-            nm.startColor = new Color(0.92f, 0.78f, 1.0f, 0.95f);
-            SetBurst(nova, 0f, 1);
-            AddSizeCurve(nova, 0.35f, 1.05f, 1.30f);
-            AddAlphaFade(nova, 1.0f, 0.75f, 0f);
-            SetRenderer(nova, EnvironmentVfxFactory.GetAdditiveMat("M_Wpn_SpellNova", "T_Vfx_NovaWave",
-                new Color(1.75f, 1.35f, 1.95f, 1f), new Color(0.68f, 0.28f, 1.45f, 1f), 1.15f, Vector2.zero, 1f),
-                ParticleSystemRenderMode.Billboard);
-
+            // Clean arcane/elemental sparks only (no circular NovaWave starburst ring billboard!)
             AddArcSparks(root.transform, "SpellArcaneSparks", count: 11, radius: 0.22f, speed: 5.8f, VfxQualityOption.Low);
         }
 
@@ -557,56 +500,59 @@ namespace AbyssalDungeon.VFX
         public static TrailRenderer BuildProjectile3DVisual(GameObject projGo, bool isArrow, Color color, bool empowered, out Material ownedTrailMat)
         {
             ownedTrailMat = null;
-            string meshKey = isArrow ? "SM_Vfx_WpnArrowBolt" : "SM_Vfx_WpnSpellBoltCore";
-            Mesh projMesh = LoadWeaponMesh(meshKey);
 
-            var visualChild = new GameObject(isArrow ? "ArrowBolt3D" : "SpellBoltCore3D");
-            visualChild.transform.SetParent(projGo.transform, false);
-            visualChild.transform.localScale = Vector3.one * (empowered ? 1.28f : 1.0f);
-
-            if (projMesh != null)
+            // Arrows use the sleek real 3D Gothic arrow mesh + a thin wind trail (never the oversized spiral ribbon cone!)
+            if (!isArrow)
             {
-                visualChild.AddComponent<MeshFilter>().sharedMesh = projMesh;
-                var mr = visualChild.AddComponent<MeshRenderer>();
-                mr.sharedMaterial = GetWeaponAuraMaterial(
-                    isArrow ? "M_Wpn_ArrowBolt3D" : "M_Wpn_SpellBolt3D",
-                    "T_Vfx_WpnRuneStreak",
-                    new Color(1.95f, 1.75f, 0.95f, 1f),
-                    new Color(0.65f, 0.45f, 1.25f, 1f),
-                    new Vector2(-3.2f, 0.2f),
-                    1.35f,
-                    0.0f);
-                mr.shadowCastingMode = ShadowCastingMode.Off;
-                mr.receiveShadows = false;
+                Mesh projMesh = LoadWeaponMesh("SM_Vfx_WpnSpellBoltCore");
+                var visualChild = new GameObject("SpellBoltCore3D");
+                visualChild.transform.SetParent(projGo.transform, false);
+                visualChild.transform.localScale = Vector3.one * (empowered ? 0.56f : 0.42f);
 
-                var mpb = new MaterialPropertyBlock();
-                Color core = Color.Lerp(color, Color.white, 0.58f);
-                mpb.SetColor("_CoreColor", core * 2.0f);
-                mpb.SetColor("_RimColor", color * 1.35f);
-                mpb.SetFloat("_Opacity", 0.96f);
-                mr.SetPropertyBlock(mpb);
+                if (projMesh != null)
+                {
+                    visualChild.AddComponent<MeshFilter>().sharedMesh = projMesh;
+                    var mr = visualChild.AddComponent<MeshRenderer>();
+                    mr.sharedMaterial = GetWeaponAuraMaterial(
+                        "M_Wpn_SpellBolt3D",
+                        "T_Vfx_WpnRuneStreak",
+                        new Color(1.55f, 1.40f, 0.85f, 1f),
+                        new Color(0.55f, 0.40f, 1.05f, 1f),
+                        new Vector2(-3.2f, 0.2f),
+                        1.10f,
+                        0.0f);
+                    mr.shadowCastingMode = ShadowCastingMode.Off;
+                    mr.receiveShadows = false;
 
-                var spin = visualChild.AddComponent<WeaponProjectileSpin3D>();
-                spin.SpinZ = isArrow ? 540f : 380f;
-            }
-            else
-            {
-                var mat = CharacterVisualFactory.MakeMat(color, 0.9f, 0f, color * 2.4f);
-                CharacterVisualFactory.Prim(PrimitiveType.Sphere, "FallbackOrb", visualChild.transform, Vector3.zero, new Vector3(0.30f, 0.30f, 0.56f), mat);
+                    var mpb = new MaterialPropertyBlock();
+                    Color core = Color.Lerp(color, Color.white, 0.45f);
+                    mpb.SetColor("_CoreColor", core * 1.35f);
+                    mpb.SetColor("_RimColor", color * 1.05f);
+                    mpb.SetFloat("_Opacity", 0.82f);
+                    mr.SetPropertyBlock(mpb);
+
+                    var spin = visualChild.AddComponent<WeaponProjectileSpin3D>();
+                    spin.SpinZ = 340f;
+                }
+                else
+                {
+                    var mat = CharacterVisualFactory.MakeMat(color, 0.9f, 0f, color * 1.8f);
+                    CharacterVisualFactory.Prim(PrimitiveType.Sphere, "FallbackOrb", visualChild.transform, Vector3.zero, new Vector3(0.18f, 0.18f, 0.34f), mat);
+                }
             }
 
             var trailNode = new GameObject("ProjectileRuneTrail");
             trailNode.transform.SetParent(projGo.transform, false);
             var tr = trailNode.AddComponent<TrailRenderer>();
-            tr.time = isArrow ? 0.13f : 0.16f;
+            tr.time = isArrow ? 0.085f : 0.11f;
             tr.minVertexDistance = 0.05f;
-            tr.numCornerVertices = 3;
-            tr.numCapVertices = 3;
+            tr.numCornerVertices = 2;
+            tr.numCapVertices = 2;
             tr.shadowCastingMode = ShadowCastingMode.Off;
             tr.receiveShadows = false;
             tr.widthCurve = new AnimationCurve(
-                new Keyframe(0f, empowered ? 0.34f : (isArrow ? 0.18f : 0.26f)),
-                new Keyframe(0.45f, empowered ? 0.20f : 0.12f),
+                new Keyframe(0f, isArrow ? (empowered ? 0.095f : 0.055f) : (empowered ? 0.16f : 0.10f)),
+                new Keyframe(0.45f, isArrow ? 0.035f : 0.065f),
                 new Keyframe(1f, 0f));
 
             Shader trailShader = Resources.Load<Shader>("Shaders/AbyssalWeaponTrail") ?? Shader.Find("AbyssalDungeon/WeaponTrail");

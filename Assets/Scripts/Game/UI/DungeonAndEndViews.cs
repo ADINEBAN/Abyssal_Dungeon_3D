@@ -31,9 +31,12 @@ namespace AbyssGame
         private readonly bool[] _skillWasOnCd = new bool[4];
         private readonly float[] _skillReadyFlash = new float[4];
 
-        private Image _basicWpnCdOverlay, _heavyWpnCdOverlay, _heavyOomOverlay, _dodgeCdOverlay, _potionCdOverlay;
+        private Image _basicWpnCdOverlay, _heavyWpnCdOverlay, _heavyOomOverlay, _jumpCdOverlay, _jumpOomOverlay, _dodgeCdOverlay, _potionCdOverlay;
         private Text _basicWpnCdTxt, _basicWpnComboTxt, _heavyWpnCdTxt;
-        private Text _dodgeCdTxt, _potionCountTxt, _potionCdTxt;
+        private Text _jumpCdTxt, _dodgeCdTxt, _potionCountTxt, _potionCdTxt;
+        private Image _bowLockActiveGlow, _bowLockIcon;
+        private Text _bowLockStatusTxt;
+        private GameObject _bowCycleTargetBtn;
 
         // Party Panel (up to 4 members with HP + MP + Alive/Dead + Role status)
         private Transform _partyListRoot;
@@ -328,16 +331,16 @@ namespace AbyssGame
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(22f, 202f), new Vector2(540f, 228f));
 
             // =========================================================================
-            // 7. BOTTOM-CENTER: SKILL HOTBAR (LMB, RMB/X, Q/1, 2/Z, E/3, R/4, Space, H)
+            // 7. BOTTOM-CENTER: SKILL HOTBAR (LMB, RMB/X, Q/1, 2/Z, E/3, R/4, Shift, Space, H)
             // =========================================================================
             var skillBox = GameUIKit.MakeStyledPanel("HUD_SkillHotbarPanel", root, UIPanelStyle.Ornate,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-438f, 16f), new Vector2(468f, 128f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-452f, 16f), new Vector2(508f, 128f),
                 panelUmberTint, GameUIKit.ColGold);
 
             GameUIKit.GetWeaponSkillNames(cls.id, out string basicWpnName, out string heavyWpnName);
-            const float slotW = 0.116f;
-            const float slotStep = 0.1225f;
-            const float startX = 0.014f;
+            const float slotW = 0.103f;
+            const float slotStep = 0.1092f;
+            const float startX = 0.012f;
             Sprite radialSp = GetWhiteFillSprite();
 
             // Slot 0: [LMB] Weapon Basic Attack
@@ -439,8 +442,27 @@ namespace AbyssGame
                 _skillCdOverlays[s] = MakeRadialCooldownOverlay(btn.transform, radialSp, out _skillCdTexts[s], 17);
             }
 
-            // Slot 6: [Space] Dodge Slot (clean icon + non-overlapping footer)
-            float xDodge = startX + 6 * slotStep;
+            // Slot 6: [Shift] Jump Skill Slot (leaps over traps with tucked knees)
+            float xJump = startX + 6 * slotStep;
+            var jumpCard = GameUIKit.MakeStyledButton("JumpSlot", skillBox.transform, "", 11, UIButtonStyle.Secondary,
+                new Vector2(xJump, 0.10f), new Vector2(xJump + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                {
+                    var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
+                    inp?.TriggerJumpFromUI();
+                });
+            GameUIKit.MakeIcon("JumpIc", jumpCard.transform, GameUIKit.GetIcon("kind_Dash") ?? GameUIKit.GetIcon("dodge"),
+                new Vector2(0.18f, 0.24f), new Vector2(0.82f, 0.80f), Vector2.zero, Vector2.zero, new Color(0.68f, 0.96f, 0.84f, 0.95f));
+            GameUIKit.MakeText("JumpKey", jumpCard.transform, "Shift", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
+            GameUIKit.MakeText("JumpCost", jumpCard.transform, "8TL", 9, FontStyle.Bold, new Color(0.55f, 0.94f, 0.64f), TextAnchor.UpperRight,
+                Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-5f, -3f));
+            GameUIKit.MakeText("JumpLbl", jumpCard.transform, "Nhảy", 10, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(4f, 3f), new Vector2(-4f, -2f));
+            _jumpOomOverlay = MakeTintOverlay("JumpLowStaOverlay", jumpCard.transform, new Color(0.08f, 0.14f, 0.12f, 0.56f));
+            _jumpCdOverlay = MakeRadialCooldownOverlay(jumpCard.transform, radialSp, out _jumpCdTxt, 15);
+
+            // Slot 7: [Space] Dodge Slot (clean icon + non-overlapping footer)
+            float xDodge = startX + 7 * slotStep;
             var dodgeCard = GameUIKit.MakeStyledButton("DodgeSlot", skillBox.transform, "", 11, UIButtonStyle.Secondary,
                 new Vector2(xDodge, 0.10f), new Vector2(xDodge + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -455,8 +477,8 @@ namespace AbyssGame
                 Vector2.zero, Vector2.one, new Vector2(4f, 3f), new Vector2(-4f, -2f));
             _dodgeCdOverlay = MakeRadialCooldownOverlay(dodgeCard.transform, radialSp, out _dodgeCdTxt, 16);
 
-            // Slot 7: [H] Consumable Health Potion Slot (clear icon + golden count badge + cooldown sweep)
-            float xPot = startX + 7 * slotStep;
+            // Slot 8: [H] Consumable Health Potion Slot (clear icon + golden count badge + cooldown sweep)
+            float xPot = startX + 8 * slotStep;
             var potBtn = GameUIKit.MakeStyledButton("PotionSlot", skillBox.transform, "", 11, UIButtonStyle.Danger,
                 new Vector2(xPot, 0.10f), new Vector2(xPot + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -474,9 +496,54 @@ namespace AbyssGame
             _potionCdOverlay = MakeRadialCooldownOverlay(potBtn.transform, radialSp, out _potionCdTxt, 16);
 
             GameUIKit.MakeText("ControlHint", root,
-                "WASD: Di chuyển | LMB: Liên kích | RMB/X: Phá Giáp | Space: Né | Tab: Khóa mục tiêu | Q, 2/Z, E, R: Kỹ năng | H: Bình máu | I / K / M",
+                "WASD: Di chuyển | LMB: Liên kích | RMB/X: Phá Giáp | Shift: Nhảy | Space: Né | Tab: Khóa mục tiêu | Q, 2/Z, E, R: Kỹ năng | H: Bình máu | I / K / M",
                 11, FontStyle.Normal, GameUIKit.ColMuted, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-460f, 130f), new Vector2(480f, 150f));
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-470f, 130f), new Vector2(510f, 150f));
+
+            // Dedicated Target Lock HUD Button for all Ranged / Marksman / Caster classes (Ranger, Mage, Druid, Warlock)
+            if (CameraTargetLockSystem.IsRangedLockClass(cls))
+            {
+                var lockBox = GameUIKit.MakeStyledPanel("HUD_RangedTargetLockPanel", root, UIPanelStyle.Ornate,
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(518f, 16f), new Vector2(624f, 128f),
+                    panelUmberTint, GameUIKit.ColGold);
+
+                var lockBtn = GameUIKit.MakeStyledButton("RangedTargetLockBtn", lockBox.transform, "", 11, UIButtonStyle.Secondary,
+                    new Vector2(0.08f, 0.10f), new Vector2(0.92f, 0.90f), Vector2.zero, Vector2.zero, () =>
+                    {
+                        var heroUnit = DungeonWorldBuilder.Instance?.LocalHero;
+                        if (heroUnit != null && !heroUnit.IsDead)
+                            CameraTargetLockSystem.Ensure(heroUnit).ToggleLockOn(showEmptyFeedback: true);
+                    });
+
+                var glowRt = GameUIKit.MakeRect("LockActiveGlow", lockBtn.transform, Vector2.zero, Vector2.one, new Vector2(-2f, -2f), new Vector2(2f, 2f));
+                _bowLockActiveGlow = glowRt.gameObject.AddComponent<Image>();
+                _bowLockActiveGlow.color = new Color(1f, 0.22f, 0.18f, 0f);
+                _bowLockActiveGlow.raycastTarget = false;
+                var glowOl = glowRt.gameObject.AddComponent<Outline>();
+                glowOl.effectColor = new Color(1f, 0.28f, 0.22f, 0.92f);
+                glowOl.effectDistance = new Vector2(2f, -2f);
+                _bowLockActiveGlow.gameObject.SetActive(false);
+
+                _bowLockIcon = GameUIKit.MakeIcon("LockCrosshairIc", lockBtn.transform, CameraTargetLockSystem.GetReticleIconSprite(),
+                    new Vector2(0.16f, 0.24f), new Vector2(0.84f, 0.84f), Vector2.zero, Vector2.zero,
+                    new Color(0.96f, 0.88f, 0.68f, 0.96f));
+
+                GameUIKit.MakeText("LockKey", lockBtn.transform, "Tab", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                    Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
+
+                _bowLockStatusTxt = GameUIKit.MakeText("LockLbl", lockBtn.transform, "Khóa Địch", 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                    Vector2.zero, Vector2.one, new Vector2(3f, 3f), new Vector2(-3f, -2f));
+
+                // Compact Target Cycle button ([~] Đổi mục tiêu) shown cleanly above Target Lock while active
+                var cycleBtn = GameUIKit.MakeStyledButton("RangedCycleTargetBtn", root, "[~] Đổi Mục Tiêu", 10, UIButtonStyle.Secondary,
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(518f, 132f), new Vector2(624f, 160f), () =>
+                    {
+                        var ls = CameraTargetLockSystem.Instance;
+                        if (ls != null && ls.IsLocked) ls.CycleTarget(1);
+                    });
+                _bowCycleTargetBtn = cycleBtn.gameObject;
+                _bowCycleTargetBtn.SetActive(false);
+            }
 
             // Modals (Preserve all existing modals + new dedicated Skills [K] modal)
             _settingsModal = GameUIKit.BuildSettingsModal(root);
@@ -752,6 +819,27 @@ namespace AbyssGame
                 foreach (var st in hero.Statuses) parts.Add($"{GameDB.StatusName(st.type)} ({st.remaining:0.0}s)");
                 _statusTxt.text = parts.Count > 0 ? string.Join("  •  ", parts) : "";
 
+                // Ranger Bow Target Lock HUD Button active highlight & status sync
+                if (_bowLockStatusTxt != null)
+                {
+                    bool locked = lockSys != null && lockSys.IsLocked;
+                    _bowLockStatusTxt.text = locked ? "ĐANG KHÓA" : "Khóa Địch";
+                    _bowLockStatusTxt.color = locked ? new Color(1f, 0.42f, 0.36f) : GameUIKit.ColParchment;
+                    if (_bowLockIcon != null)
+                        _bowLockIcon.color = locked ? new Color(1f, 0.28f, 0.24f, 1f) : new Color(0.96f, 0.88f, 0.68f, 0.92f);
+                    if (_bowLockActiveGlow != null)
+                    {
+                        _bowLockActiveGlow.gameObject.SetActive(locked);
+                        if (locked)
+                        {
+                            float a = 0.14f + 0.10f * Mathf.Sin(Time.unscaledTime * 5.2f);
+                            _bowLockActiveGlow.color = new Color(1f, 0.22f, 0.18f, a);
+                        }
+                    }
+                    if (_bowCycleTargetBtn != null && _bowCycleTargetBtn.activeSelf != locked)
+                        _bowCycleTargetBtn.SetActive(locked);
+                }
+
                 // Weapon Basic & Heavy Cooldowns (Radial 360)
                 if (_basicWpnComboTxt != null) _basicWpnComboTxt.text = $"Đòn {(hero.ComboStep % 3) + 1}";
                 if (_basicWpnCdOverlay != null)
@@ -822,6 +910,20 @@ namespace AbyssGame
                     }
                 }
 
+                // Jump [Shift] Radial Cooldown + Low Stamina Tint
+                if (_jumpCdOverlay != null)
+                {
+                    bool jCd = hero.JumpCd > 0.05f;
+                    _jumpCdOverlay.gameObject.SetActive(jCd);
+                    if (jCd)
+                    {
+                        _jumpCdOverlay.fillAmount = Mathf.Clamp01(hero.JumpCd / ActorUnit.JumpMaxCd);
+                        if (_jumpCdTxt != null) _jumpCdTxt.text = $"{hero.JumpCd:0.0}s";
+                    }
+                    if (_jumpOomOverlay != null)
+                        _jumpOomOverlay.gameObject.SetActive(!jCd && hero.Stamina < 8f);
+                }
+
                 // Dodge [Space] Radial Cooldown
                 if (_dodgeCdOverlay != null)
                 {
@@ -880,7 +982,10 @@ namespace AbyssGame
                 GameUIKit.SetBarRatio(w.mpFill, u.Mana / Mathf.Max(1f, u.MaxMana));
 
                 w.nameTxt.text = $"{u.DisplayName} <size=10><color=#C9B89A>{u.HeroClass.name} Lv.{u.Level}</color></size>";
-                string roleTag = u.IsLocalPlayer ? "Đội trưởng" : (LanRoomBridge.IsLanActive ? "Co-op" : "AI");
+                bool slotHuman = u.PartySlotIndex >= 0 && u.PartySlotIndex < 4 && GameSession.I.Party[u.PartySlotIndex] != null && GameSession.I.Party[u.PartySlotIndex].isHuman;
+                string roleTag = u.IsLocalPlayer
+                    ? (LanRoomBridge.I.IsConnectedClient ? "Bạn" : "Đội trưởng")
+                    : (slotHuman ? (LanRoomBridge.I.IsOnlineRelay ? "Online" : "LAN") : "AI");
                 if (u.IsDead)
                 {
                     w.statusTxt.text = "<color=#F05858>TỬ TRẬN</color>";
@@ -902,7 +1007,11 @@ namespace AbyssGame
             }
             if (_partyStatusTagTxt != null)
             {
-                string mode = LanRoomBridge.IsLanActive ? "LAN CO-OP" : "TỔ ĐỘI";
+                string mode = LanRoomBridge.IsLanActive
+                    ? (LanRoomBridge.I.IsOnlineRelay && !string.IsNullOrEmpty(LanRoomBridge.I.OnlineRoomCode)
+                        ? $"ONLINE {LanRoomBridge.I.OnlineRoomCode}"
+                        : "LAN CO-OP")
+                    : "TỔ ĐỘI";
                 _partyStatusTagTxt.text = $"{mode} {aliveCount}/{partyTarget}";
             }
 

@@ -333,7 +333,7 @@ namespace AbyssGame
     /// <summary>
     /// Responsive Third-Person Action-RPG Input Controller (Phase 2 - Section 3.1):
     /// - Named action abstraction + radial deadzone + 180ms HeroInputBuffer
-    /// - Idle / Walk [CapsLock] / Run [WASD] / Sprint [Hold LeftShift] / Jump [V] / Dodge [Space or Tap Shift]
+    /// - Idle / Walk [CapsLock] / Run [WASD] / Jump [LeftShift / RightShift / V] / Dodge [Space]
     /// - Target Lock-On [Tab / MMB] + Left/Right Target Cycling [~ / Alt+Q / Alt+E] + Lock-On Combat Strafe.
     /// </summary>
     [DefaultExecutionOrder(-30)]
@@ -351,9 +351,6 @@ namespace AbyssGame
         public static System.Action OnTogglePause;
 
         private HeroInputBuffer _inputBuffer;
-        private float _shiftHoldTimer;
-        private bool _shiftTriggeredSprint;
-        private bool _shiftExhausted;
         private float _rmbDownTime;
         private float _rmbMouseTravel;
 
@@ -397,7 +394,7 @@ namespace AbyssGame
             var lockSys = CameraTargetLockSystem.Ensure(Unit);
             if (!uiBlocking && PressedLockToggle())
             {
-                lockSys.ToggleLockOn();
+                lockSys.ToggleLockOn(showEmptyFeedback: Unit != null && CameraTargetLockSystem.IsRangedLockClass(Unit.HeroClass));
             }
             if (!uiBlocking && lockSys.IsLocked)
             {
@@ -494,57 +491,9 @@ namespace AbyssGame
                     _inputBuffer.Enqueue(BufferedActionType.Dodge, moveDir, aimPoint);
             }
 
-            // [LeftShift] Dual-Mode: Hold >= 0.16s to Sprint; Quick Tap (< 0.20s) to Dodge!
-            if (Input.GetKeyDown(KeyCode.LeftShift))
-            {
-                _shiftHoldTimer = 0f;
-                _shiftTriggeredSprint = false;
-            }
-
-            if (Input.GetKey(KeyCode.LeftShift))
-            {
-                _shiftHoldTimer += dt;
-                if (_shiftHoldTimer >= 0.16f && hasMove && !_shiftExhausted && Unit.CanAct())
-                {
-                    if (Unit.Stamina > 2f)
-                    {
-                        _shiftTriggeredSprint = true;
-                        Unit.IsSprinting = true;
-                        Unit.DrainStaminaContinuous(16f * dt);
-                        if (Unit.Stamina <= 0.5f)
-                        {
-                            _shiftExhausted = true;
-                            Unit.IsSprinting = false;
-                        }
-                    }
-                    else
-                    {
-                        Unit.IsSprinting = false;
-                    }
-                }
-                else
-                {
-                    Unit.IsSprinting = false;
-                }
-            }
-            else
-            {
-                Unit.IsSprinting = false;
-            }
-
-            if (Input.GetKeyUp(KeyCode.LeftShift))
-            {
-                Unit.IsSprinting = false;
-                _shiftExhausted = false;
-                if (!_shiftTriggeredSprint && _shiftHoldTimer < 0.22f)
-                {
-                    if (!Unit.TryDodge(moveDir))
-                        _inputBuffer.Enqueue(BufferedActionType.Dodge, moveDir, aimPoint);
-                }
-            }
-
-            // [V]: Jump (evades floor traps, buffered with Coyote Time)
-            if (Input.GetKeyDown(KeyCode.V))
+            // [LeftShift / RightShift / V]: Jump skill with tucked-knee leap & trap evasion (180ms input buffer + Coyote Time)
+            Unit.IsSprinting = false;
+            if (Input.GetKeyDown(KeyCode.LeftShift) || Input.GetKeyDown(KeyCode.RightShift) || Input.GetKeyDown(KeyCode.V))
             {
                 if (!Unit.TryJump())
                     _inputBuffer.Enqueue(BufferedActionType.Jump, moveDir, aimPoint);
@@ -640,6 +589,7 @@ namespace AbyssGame
             {
                 bool almostReady =
                     (action == BufferedActionType.Dodge && Unit.DodgeCd <= HeroInputBuffer.DefaultBufferWindow) ||
+                    (action == BufferedActionType.Jump && Unit.JumpCd <= HeroInputBuffer.DefaultBufferWindow) ||
                     (action == BufferedActionType.BasicAttack && Unit.BasicAttackCd <= HeroInputBuffer.DefaultBufferWindow) ||
                     (action == BufferedActionType.HeavyAttack && Unit.HeavyAttackCd <= HeroInputBuffer.DefaultBufferWindow) ||
                     (action >= BufferedActionType.Skill0 && action <= BufferedActionType.Skill3 && Unit.SkillCds[(int)(action - BufferedActionType.Skill0)] <= HeroInputBuffer.DefaultBufferWindow);
@@ -695,6 +645,13 @@ namespace AbyssGame
                 _inputBuffer.Enqueue(BufferedActionType.Dodge, aimDir, aimPoint);
         }
 
+        public void TriggerJumpFromUI()
+        {
+            if (Unit == null) return;
+            if (!Unit.TryJump())
+                _inputBuffer.Enqueue(BufferedActionType.Jump, Vector3.zero, transform.position);
+        }
+
         public void TryUseHealthPotion()
         {
             if (PotionCooldown > 0f || Unit == null || Unit.IsDead || Unit.IsDowned) return;
@@ -708,6 +665,7 @@ namespace AbyssGame
             Unit.Mana = Mathf.Min(Unit.MaxMana, Unit.Mana + Unit.MaxMana * 0.30f);
             GameAudio.I.PlaySfx(GameSfx.Heal, 0.9f);
             CharacterVisualFactory.SpawnBurst(Unit.transform.position + Vector3.up, new Color(0.25f, 1f, 0.55f), 1.6f, 0.4f);
+            CoopDungeonSync.Instance?.NotifyLocalHeroAction(Unit, NetHeroActionKind.Potion, -1, Unit.transform.forward, Unit.transform.position);
             GameSession.I.SaveProfile();
             GameSession.I.NotifyProfileChanged();
         }

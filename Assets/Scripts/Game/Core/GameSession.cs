@@ -419,9 +419,13 @@ namespace AbyssGame
             }
 
             EnsureDefaultParty();
-            Party[0].classId = Profile.selectedClass;
-            Party[0].buildId = Profile.selectedBuild;
-            Party[0].level = Profile.level;
+            int localSlot = LanRoomBridge.IsLanActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 3) : 0;
+            if (Party[localSlot] != null)
+            {
+                Party[localSlot].classId = Profile.selectedClass;
+                Party[localSlot].buildId = Profile.selectedBuild;
+                Party[localSlot].level = Profile.level;
+            }
             SaveProfile();
             NotifyPartyChanged();
             OnProfileChanged?.Invoke();

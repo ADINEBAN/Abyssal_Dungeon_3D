@@ -80,6 +80,28 @@ namespace AbyssalDungeon.VFX
             return loaded;
         }
 
+        public void PrewarmKey(string key)
+        {
+            if (!Application.isPlaying || string.IsNullOrEmpty(key)) return;
+            EnsurePoolRoot();
+            if (_pools.TryGetValue(key, out var existing) && existing.Count > 0) return;
+
+            GameObject prefab = LoadGnGPrefab(key);
+            if (prefab == null) return;
+
+            GameObject inst = Instantiate(prefab, _poolRoot);
+            inst.name = key + "_Pooled";
+            PrepareGnGInstanceForUrpVisibility(inst);
+            inst.SetActive(false);
+
+            if (!_pools.TryGetValue(key, out Queue<GameObject> q))
+            {
+                q = new Queue<GameObject>(4);
+                _pools[key] = q;
+            }
+            q.Enqueue(inst);
+        }
+
         public GameObject SpawnGnG(
             string key,
             Vector3 worldPos,
@@ -267,76 +289,31 @@ namespace AbyssalDungeon.VFX
 
         public void PlayComboOrHeavy(int classId, int step, bool isHeavy, Vector3 unitRootPos, Quaternion facing, Color accent = default, bool isLocalPlayer = true)
         {
-            string key = null;
-            float scale = isHeavy ? 1.22f : (step == 2 ? 1.08f : 0.92f);
-            float dur = isHeavy ? 1.35f : 0.95f;
-            Vector3 spawnPos = unitRootPos + Vector3.up * 0.65f + (facing * Vector3.forward) * 0.45f;
+            // Clean, weapon-authentic combat feel:
+            // - Swords / Greatswords / Daggers / Warlock Sword / Mace / Hammer / Fists already render crisp
+            //   live WeaponBladeTrail3D + weapon-matched SpawnSlashArc on every swing — NEVER stack noisy
+            //   GnG explosion prefabs or duplicate 3D mesh waves on basic/heavy melee attacks!
+            // - Bow (Ranger): sleek 3D arrow + thin wind trail only (no cast explosion clutter).
+            // - Staves (Mage, Druid): subtle compact cast glint on local heavy/finisher only.
+            var vfxMgr = VFXManager.EnsureInstance();
+            if (vfxMgr == null) return;
 
-            switch (classId)
+            Vector3 fwd = facing * Vector3.forward;
+            Color c = accent != default ? accent : GetDefaultClassColor(classId);
+
+            // Subtle dual-dagger cross-slash glint on Assassin heavy/finisher (local player only)
+            if (classId == 3 && isLocalPlayer && (isHeavy || step == 2))
             {
-                case 0: // Knight
-                    key = isHeavy ? "GnG_Warrior_BlessedSword" : (step == 2 ? "GnG_Warrior_RapidStrike" : "GnG_Hit_Sword");
-                    if (isHeavy) spawnPos = unitRootPos + Vector3.up * 0.25f;
-                    break;
-                case 1: // Guardian
-                    key = isHeavy ? "GnG_Warrior_DragonShock" : "GnG_Hit_HolyHammer";
-                    spawnPos = unitRootPos + (facing * Vector3.forward) * 1.05f + Vector3.up * (isHeavy ? 0.2f : 0.85f);
-                    break;
-                case 2: // Berserker
-                    key = isHeavy ? "GnG_Berserker_FinalHit" : "GnG_Berserker_Slash";
-                    spawnPos = unitRootPos + Vector3.up * 0.35f;
-                    break;
-                case 3: // Assassin
-                    key = "GnG_Rogue_Slash1";
-                    spawnPos = unitRootPos + Vector3.up * 0.55f + (facing * Vector3.forward) * 0.35f;
-                    break;
-                case 4: // Ranger
-                    key = isHeavy ? "GnG_Archer_ShockBack" : "GnG_Archer_TriShoot";
-                    spawnPos = unitRootPos + Vector3.up * 0.95f + (facing * Vector3.forward) * 0.65f;
-                    break;
-                case 5: // Mage
-                    key = isHeavy ? "GnG_Wizard_IceBurst" : "GnG_Wizard_ArcaneMissile";
-                    spawnPos = unitRootPos + Vector3.up * 0.95f + (facing * Vector3.forward) * 0.65f;
-                    break;
-                case 6: // Warlock
-                    key = isHeavy ? "GnG_Warlock_AroundBlood" : "GnG_Warlock_BloodSlash";
-                    spawnPos = unitRootPos + Vector3.up * 0.65f + (facing * Vector3.forward) * 0.45f;
-                    break;
-                case 7: // Monk
-                    key = (isHeavy || step == 2) ? "GnG_Monk_Combo3" : "GnG_Monk_Combo1";
-                    spawnPos = unitRootPos + Vector3.up * 0.55f;
-                    break;
-                case 8: // Druid
-                    key = isHeavy ? "GnG_Cleric_HolySkill" : "GnG_Druid_Nature";
-                    spawnPos = unitRootPos + Vector3.up * 0.88f + (facing * Vector3.forward) * 0.55f;
-                    scale = isHeavy ? 1.25f : 1.15f;
-                    break;
-                case 9: // Cleric
-                    key = isHeavy ? "GnG_Hit_HolyHammer" : "GnG_Cleric_HolySkill";
-                    spawnPos = unitRootPos + (facing * Vector3.forward) * (isHeavy ? 1.25f : 0.45f) + Vector3.up * 0.75f;
-                    break;
+                vfxMgr.SpawnVFX(VFXType.Wpn_Asn_DualBladeSlash, unitRootPos + Vector3.up * 0.96f + fwd * 0.22f,
+                    facing, 0.26f, null, null, isHeavy ? 0.85f : 0.72f);
+                return;
             }
 
-            if (!string.IsNullOrEmpty(key))
-                SpawnGnG(key, spawnPos, facing, dur, scale, null, isLocalPlayer);
-
-            // Layer 3D Blender Weapon Wave on Heavy Attacks & Combo Swings (with bespoke Assassin Dual Blades geometry!)
-            var vfxMgr = VFXManager.EnsureInstance();
-            if (vfxMgr != null)
+            // Staff casters (Mage, Druid): subtle muzzle glint on local player heavy/finisher only
+            if ((classId == 5 || classId == 8) && isLocalPlayer && (isHeavy || step == 2))
             {
-                if (classId == 3)
-                {
-                    VFXType asnType = (isHeavy || step == 2) ? VFXType.Wpn_Asn_RapidCombo : VFXType.Wpn_Asn_DualBladeSlash;
-                    vfxMgr.SpawnVFX(asnType, unitRootPos + Vector3.up * 0.98f + (facing * Vector3.forward) * 0.35f,
-                        facing, isHeavy ? 0.46f : 0.32f, null, null, isHeavy ? 1.18f : 1.0f);
-                }
-                else if (isHeavy || step == 2)
-                {
-                    Color c = accent != default ? accent : GetDefaultClassColor(classId);
-                    VFXType wType = isHeavy ? VFXType.Wpn_HeavyCleave : VFXType.Wpn_LightSlash;
-                    vfxMgr.SpawnVFX(wType, unitRootPos + Vector3.up * 0.95f + (facing * Vector3.forward) * 0.5f,
-                        facing, isHeavy ? 0.42f : 0.30f, c, null, isHeavy ? 1.25f : 1.05f);
-                }
+                vfxMgr.SpawnVFX(VFXType.Wpn_MuzzleCastBurst, unitRootPos + Vector3.up * 1.15f + fwd * 0.65f,
+                    facing, 0.24f, c, null, isHeavy ? 0.68f : 0.52f);
             }
         }
 
@@ -353,98 +330,87 @@ namespace AbyssalDungeon.VFX
         {
             Color col = skillColor != default ? skillColor : GetDefaultClassColor(classId);
             bool isUlt = (slot == 3);
+            float aiScale = isLocalPlayer ? 1.0f : 0.62f;
 
-            string key = GetSkillVfxKey(classId, slot, kind, out bool spawnAtAim, out float dur, out float scale);
+            Vector3 fwd = facing * Vector3.forward;
+            bool spawnAtAim = (kind == SkillKind.GroundAoE || kind == SkillKind.Trap);
             Vector3 targetGround = spawnAtAim ? new Vector3(aimPos.x, casterRootPos.y, aimPos.z) : casterRootPos;
 
-            // Lift chest-level slashes/casts so root-origin GnG meshes never clip under floor flagstones
-            float yLift = (kind == SkillKind.Projectile || kind == SkillKind.MeleeArc || kind == SkillKind.Dash || classId == 8)
-                ? 0.82f
-                : 0.15f;
-            if (spawnAtAim) yLift = 0.22f;
-
-            if (!string.IsNullOrEmpty(key))
-                SpawnGnG(key, targetGround + Vector3.up * yLift, facing, dur, scale * (isUlt ? 1.32f : 1.12f), null, isLocalPlayer);
-
-            // Always spawn unmistakable 3D URP Skill VFX layers (Gothic Rune Seal + 3D Blender Cyclone/Aegis/Wave)
             var vfxMgr = VFXManager.EnsureInstance();
-            float sealRadius = Mathf.Clamp(radius > 0.5f ? radius : (isUlt ? 4.2f : 2.6f), 2.0f, 6.2f);
 
-            // Keep vertical sanctuary/ult light pillars cleanly without circular floor rune frames
-            bool casterPillar = isUlt || kind == SkillKind.HealAll || kind == SkillKind.HealTarget || kind == SkillKind.Revive || kind == SkillKind.Transform || kind == SkillKind.BuffAll;
-            if (casterPillar)
-                SpawnSkillRuneSeal(casterRootPos, col, isUlt ? 3.0f : 2.0f, isUlt ? 1.05f : 0.68f, withPillar: true, withShockRing: false);
-
-            if (spawnAtAim && (isUlt || kind == SkillKind.GroundAoE) && Vector3.Distance(casterRootPos, targetGround) > 0.8f)
-            {
-                SpawnSkillRuneSeal(targetGround, col, sealRadius, isUlt ? 1.15f : 0.78f, withPillar: true, withShockRing: false);
-            }
+            // Keep vertical sanctuary light pillar ONLY for Resurrection so combat screens never wash out white!
+            if (kind == SkillKind.Revive)
+                SpawnSkillRuneSeal(casterRootPos, col, 2.2f, 0.85f, withPillar: true, withShockRing: false);
 
             if (vfxMgr == null) return;
 
-            // Bespoke Blender 3D VFX routing for Assassin Dual Blades (Phase 2 Production Set)
-            if (classId == 3)
+            // 1. MELEE WEAPON ARC SKILLS (Sword, Greatsword, Dagger, Mace, Hammer, Fists):
+            //    MultiArcRoutine ALREADY draws the crisp tailored weapon swing arc + live blade trail.
+            //    Never pile extra explosions, light pillars, or GnG blobs on top of melee weapon swings!
+            if (kind == SkillKind.MeleeArc)
             {
-                if (isUlt || kind == SkillKind.SelfAoE)
-                {
-                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_ShadowBurst, casterRootPos + Vector3.up * 0.04f,
-                        facing, 0.85f, null, null, isUlt ? 1.35f : 1.05f);
-                    return;
-                }
-                if (kind == SkillKind.Dash)
-                {
-                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_DashAfterimage, casterRootPos, facing, 0.48f, null, null, 1.05f);
-                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_DualBladeSlash, casterRootPos + Vector3.up * 0.98f + (facing * Vector3.forward) * 0.65f,
-                        facing, 0.38f, null, null, 1.12f);
-                    return;
-                }
-                if (kind == SkillKind.Projectile || kind == SkillKind.GroundAoE || kind == SkillKind.Trap || slot == 2)
+                // Assassin Venom (slot 2): compact poison mist glint on blade
+                if (classId == 3 && slot == 2)
                 {
                     vfxMgr.SpawnVFX(VFXType.Wpn_Asn_PoisonImpact,
-                        (spawnAtAim ? targetGround : (casterRootPos + (facing * Vector3.forward) * 1.15f)) + Vector3.up * 0.05f,
-                        facing, 0.65f, null, null, 1.10f);
-                    return;
+                        casterRootPos + fwd * 0.85f + Vector3.up * 0.08f,
+                        facing, 0.45f, null, null, 0.75f * aiScale);
                 }
-                vfxMgr.SpawnVFX(VFXType.Wpn_Asn_RapidCombo, casterRootPos + Vector3.up * 0.98f + (facing * Vector3.forward) * 0.4f,
-                    facing, 0.50f, null, null, 1.15f);
                 return;
             }
 
+            // 2. ASSASSIN BESPOKE SHADOW/DASH SKILLS (single clean layer, never stacked)
+            if (classId == 3)
+            {
+                if (kind == SkillKind.SelfAoE)
+                {
+                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_ShadowBurst, casterRootPos + Vector3.up * 0.05f,
+                        facing, 0.65f, null, null, (isUlt ? 1.05f : 0.85f) * aiScale);
+                }
+                else if (kind == SkillKind.Dash)
+                {
+                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_DashAfterimage, casterRootPos, facing, 0.42f, null, null, 0.90f * aiScale);
+                }
+                return;
+            }
+
+            // 3. SINGLE CLEAN WEAPON/SPELL-MATCHED LAYER PER SKILL KIND (Zero double/triple stacking!)
             switch (kind)
             {
-                case SkillKind.MeleeArc:
-                    vfxMgr.SpawnVFX(isUlt ? VFXType.Wpn_SpinWhirlwind : VFXType.Wpn_HeavyCleave,
-                        casterRootPos + Vector3.up * 0.92f + (facing * Vector3.forward) * 0.45f,
-                        facing, isUlt ? 0.65f : 0.42f, col, null, isUlt ? 1.45f : 1.15f);
-                    break;
-
                 case SkillKind.SelfAoE:
                 case SkillKind.Taunt:
+                    // Sword/Greatsword/Staff AoE: ONE clean spinning wave around caster (no stacked explosion + pillar)
                     vfxMgr.SpawnVFX(VFXType.Wpn_SpinWhirlwind,
-                        casterRootPos + Vector3.up * 0.55f,
-                        facing, isUlt ? 0.75f : 0.50f, col, null, Mathf.Clamp(sealRadius * 0.48f, 1.15f, 2.1f));
-                    vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
-                        casterRootPos + Vector3.up * 0.9f,
-                        Quaternion.identity, 0.55f, col, null, isUlt ? 1.65f : 1.20f);
+                        casterRootPos + Vector3.up * 0.45f,
+                        facing, isUlt ? 0.58f : 0.42f, col, null,
+                        Mathf.Clamp((radius > 0.5f ? radius : 3.2f) * 0.30f, 0.82f, 1.35f) * aiScale);
                     break;
 
                 case SkillKind.GroundAoE:
                 case SkillKind.Trap:
-                    vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
-                        targetGround + Vector3.up * 0.45f,
-                        Quaternion.LookRotation(Vector3.up), 0.65f, col, null, Mathf.Clamp(sealRadius * 0.45f, 1.1f, 1.95f));
-                    if (isUlt)
+                {
+                    // True spell/trap AoE: ONE clean focused impact at clamped target ground
+                    string gngKey = GetSkillVfxKey(classId, slot, kind, out _, out float dur, out float scale);
+                    if (!string.IsNullOrEmpty(gngKey) && (isLocalPlayer || isUlt))
                     {
-                        vfxMgr.SpawnVFX(VFXType.Wpn_SpinWhirlwind,
-                            targetGround + Vector3.up * 0.45f,
-                            Quaternion.identity, 0.75f, col, null, 1.55f);
+                        SpawnGnG(gngKey, targetGround + Vector3.up * 0.18f, facing,
+                            Mathf.Min(dur, 1.15f), scale * (isUlt ? 0.88f : 0.72f) * aiScale, null, isLocalPlayer);
+                    }
+                    else
+                    {
+                        vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
+                            targetGround + Vector3.up * 0.35f,
+                            Quaternion.LookRotation(Vector3.up), 0.48f, col, null,
+                            Mathf.Clamp((radius > 0.5f ? radius : 3.0f) * 0.28f, 0.72f, 1.25f) * aiScale);
                     }
                     break;
+                }
 
                 case SkillKind.Dash:
+                    // Monk Dragon Fist: ONE crisp forward thrust wave
                     vfxMgr.SpawnVFX(VFXType.Wpn_ThrustPierce,
-                        casterRootPos + Vector3.up * 0.95f + (facing * Vector3.forward) * 0.6f,
-                        facing, 0.45f, col, null, 1.30f);
+                        casterRootPos + Vector3.up * 0.92f + fwd * 0.45f,
+                        facing, 0.36f, col, null, 0.95f * aiScale);
                     break;
 
                 case SkillKind.ShieldSelf:
@@ -452,9 +418,10 @@ namespace AbyssalDungeon.VFX
                 case SkillKind.BuffSelf:
                 case SkillKind.BuffAll:
                 case SkillKind.Cleanse:
+                    // Defensive / Warcry / Aegis: ONE restrained barrier pulse
                     vfxMgr.SpawnVFX(VFXType.Wpn_ShieldBlockAegis,
-                        casterRootPos + Vector3.up * 1.0f + (facing * Vector3.forward) * 0.35f,
-                        facing, 0.58f, col, null, isUlt ? 1.45f : 1.15f);
+                        casterRootPos + Vector3.up * 0.95f + fwd * 0.25f,
+                        facing, 0.44f, col, null, (isUlt ? 0.96f : 0.78f) * aiScale);
                     break;
 
                 case SkillKind.HealAll:
@@ -462,18 +429,20 @@ namespace AbyssalDungeon.VFX
                 case SkillKind.Revive:
                 case SkillKind.Summon:
                 case SkillKind.Transform:
-                    vfxMgr.SpawnVFX(VFXType.Wpn_SpinWhirlwind,
-                        casterRootPos + Vector3.up * 0.55f,
-                        Quaternion.identity, 0.65f, col, null, isUlt ? 1.50f : 1.18f);
+                    // Restrained golden/emerald sanctuary flash (no blinding stack)
                     vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
-                        casterRootPos + Vector3.up * 1.0f,
-                        Quaternion.identity, 0.55f, col, null, 1.22f);
+                        casterRootPos + Vector3.up * 0.85f,
+                        Quaternion.identity, 0.42f, col, null, (isUlt ? 0.95f : 0.74f) * aiScale);
                     break;
 
                 case SkillKind.Projectile:
-                    vfxMgr.SpawnVFX(VFXType.Wpn_MuzzleCastBurst,
-                        casterRootPos + Vector3.up * 1.15f + (facing * Vector3.forward) * 0.7f,
-                        facing, 0.42f, col, null, isUlt ? 1.38f : 1.08f);
+                    // Bow (Ranger): NO muzzle explosion flash; Spell casters: compact subtle cast spark
+                    if (classId != 4 && isLocalPlayer)
+                    {
+                        vfxMgr.SpawnVFX(VFXType.Wpn_MuzzleCastBurst,
+                            casterRootPos + Vector3.up * 1.12f + fwd * 0.55f,
+                            facing, 0.26f, col, null, 0.62f);
+                    }
                     break;
             }
         }
@@ -561,24 +530,26 @@ namespace AbyssalDungeon.VFX
 
         public void PlayHitVfx(int attackerClassId, bool critOrHeavy, Vector3 hitWorldPos, Quaternion rot, bool isLocalPlayer = true)
         {
-            // Always show player hits even on Low preset; only throttle AI non-crit hits on Low
-            if (!isLocalPlayer && GraphicsManager.I != null && GraphicsManager.I.CurrentTier == GraphicsQualityTier.Low && !critOrHeavy)
+            // Keep screen crisp during 4-hero combat: CombatFeelManager.SpawnHitImpact already renders
+            // sharp contact sparks for every hit; only layer a compact GnG hit accent on local player Crits/Heavies!
+            if (!isLocalPlayer || !critOrHeavy)
                 return;
 
-            string key = "GnG_Hit_Sword";
+            string key = "GnG_Hit_Metal";
             if (attackerClassId == 1 || attackerClassId == 9)
                 key = "GnG_Hit_HolyHammer";
-            else if (attackerClassId == 7 || !critOrHeavy)
-                key = "GnG_Hit_Metal";
+            else if (attackerClassId == 0 || attackerClassId == 2 || attackerClassId == 3 || attackerClassId == 6)
+                key = "GnG_Hit_Sword";
 
-            SpawnGnG(key, hitWorldPos, rot, 0.75f, critOrHeavy ? 1.05f : 0.80f, null, isLocalPlayer);
+            SpawnGnG(key, hitWorldPos, rot, 0.48f, 0.58f, null, isLocalPlayer);
         }
 
         public GameObject AttachProjectileCore(Transform projParent, ActorUnit owner, StatusType status, bool isArrow)
         {
             if (isArrow || projParent == null) return null;
             bool isLocal = owner != null && owner.IsLocalPlayer;
-            if (!isLocal && GraphicsManager.I != null && GraphicsManager.I.CurrentTier == GraphicsQualityTier.Low)
+            // Skip heavy GnG particle orb cores on AI companions so 4-player combat stays readable
+            if (!isLocal && owner != null && owner.Team == Team.Hero)
                 return null;
 
             string key = null;
@@ -590,7 +561,7 @@ namespace AbyssalDungeon.VFX
             else if (cid == 6 || (owner != null && owner.Team == Team.Monster))
                 key = "GnG_Proj_GhostBall";
             else if (cid == 8)
-                key = "GnG_Proj_IceBall"; // Luminous orb core tinted emerald by outer trail
+                key = "GnG_Proj_IceBall";
             else if (cid == 9 || cid == 0 || cid == 1)
                 key = "GnG_Proj_Adjudication";
 
@@ -603,7 +574,7 @@ namespace AbyssalDungeon.VFX
             PrepareGnGInstanceForUrpVisibility(core);
             core.transform.localPosition = Vector3.zero;
             core.transform.localRotation = Quaternion.identity;
-            core.transform.localScale = Vector3.one * 0.85f;
+            core.transform.localScale = Vector3.one * 0.50f;
             RestartEffectSystems(core);
             return core;
         }

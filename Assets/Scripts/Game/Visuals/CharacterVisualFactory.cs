@@ -13,6 +13,32 @@ namespace AbyssGame
         private static Shader _urpLit;
         private static Shader _urpParticles;
         private static readonly Dictionary<string, Texture2D> _texCache = new Dictionary<string, Texture2D>();
+        private static readonly Dictionary<string, GameObject> _enemyPrefabCache = new Dictionary<string, GameObject>();
+
+        public static readonly string[] AllEnemyResourceKeys =
+        {
+            "Models/Enemies/Enemy_Goblin",
+            "Models/Enemies/Enemy_GoblinArcher",
+            "Models/Enemies/Enemy_Skeleton",
+            "Models/Enemies/Enemy_SkeletonWarrior",
+            "Models/Enemies/Enemy_SkeletonMage",
+            "Models/Enemies/Enemy_Zombie",
+            "Models/Enemies/Enemy_DarkKnight",
+            "Models/Enemies/Enemy_Demon",
+            "Models/Enemies/Enemy_CrystalGolem",
+            "Models/Enemies/Enemy_ForestMonster",
+            "Models/Enemies/Boss_AbyssalKnight"
+        };
+
+        public static GameObject GetOrLoadEnemyPrefab(string resourceKey)
+        {
+            if (string.IsNullOrEmpty(resourceKey)) return null;
+            if (_enemyPrefabCache.TryGetValue(resourceKey, out GameObject cached))
+                return cached;
+            GameObject loaded = Resources.Load<GameObject>(resourceKey);
+            _enemyPrefabCache[resourceKey] = loaded;
+            return loaded;
+        }
 
         public static Shader UrpLit
         {
@@ -107,7 +133,7 @@ namespace AbyssGame
         /// (with updateWhenOffscreen=true so shadow caster culling never drops the character),
         /// and attaches CharacterHumanShadowCaster for grounded foot & projected human silhouette shadows.
         /// </summary>
-        public static void EnsureCharacterShadowCasters(GameObject root, Animator animator = null, float shadowScale = 1f)
+        public static void EnsureCharacterShadowCasters(GameObject root, Animator animator = null, float shadowScale = 1f, bool keepOffscreenSkinning = true)
         {
             if (root == null) return;
             var renderers = root.GetComponentsInChildren<Renderer>(true);
@@ -126,13 +152,13 @@ namespace AbyssGame
                 r.receiveShadows = true;
                 if (r is SkinnedMeshRenderer smr)
                 {
-                    smr.updateWhenOffscreen = true;
+                    smr.updateWhenOffscreen = keepOffscreenSkinning;
                 }
             }
 
             var caster = root.GetComponent<CharacterHumanShadowCaster>();
             if (caster == null) caster = root.AddComponent<CharacterHumanShadowCaster>();
-            caster.Bind(root.transform, animator, shadowScale);
+            caster.Bind(root.transform, animator, shadowScale, keepOffscreenSkinning);
         }
 
         public static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat, Quaternion localRot = default, bool keepCollider = false)
@@ -286,6 +312,13 @@ namespace AbyssGame
             // Dress Dark Fantasy 3D Class Silhouette & Weapon Trails, then enforce real 3D Human Cast Shadows
             ClassVisualArmorKit.DressHeroClassRegalia(cls, buildIndex, root, animator, rHand, lHand, head);
             EnsureCharacterShadowCasters(root, animator, 1.0f);
+
+            // Prevent Idle foot-sliding on preview stages (Menu / Lobby / Class Select) where ActorUnit isn't present
+            if (parent == null || parent.GetComponentInParent<ActorUnit>() == null)
+            {
+                var previewLock = root.AddComponent<HeroPreviewFootPlant>();
+                previewLock.Bind(animator);
+            }
             return root;
         }
 
@@ -297,7 +330,7 @@ namespace AbyssGame
             string exportedEnemyKey = (def.archetype == Archetype.Boss || def.id == "AbyssalKnight")
                 ? "Models/Enemies/Boss_AbyssalKnight"
                 : ("Models/Enemies/Enemy_" + def.id);
-            GameObject exportedEnemyPrefab = Resources.Load<GameObject>(exportedEnemyKey);
+            GameObject exportedEnemyPrefab = GetOrLoadEnemyPrefab(exportedEnemyKey);
 
             GameObject root;
             Transform rHand;
@@ -337,8 +370,9 @@ namespace AbyssGame
             }
 
             // Dress Elite/Boss trails, floating Elite Crown Banner & hit-recoil polish
-            EnemyVisualArmorKit.DressEnemyRegalia(def, forceEliteAura || def.archetype == Archetype.Elite, def.archetype == Archetype.Boss, root, animator, rHand, lHand, head);
-            EnsureCharacterShadowCasters(root, animator, Mathf.Clamp(def.scale, 0.85f, 1.85f));
+            bool isBossUnit = def.archetype == Archetype.Boss || def.id == "AbyssalKnight";
+            EnemyVisualArmorKit.DressEnemyRegalia(def, forceEliteAura || def.archetype == Archetype.Elite, isBossUnit, root, animator, rHand, lHand, head);
+            EnsureCharacterShadowCasters(root, animator, Mathf.Clamp(def.scale, 0.85f, 1.85f), keepOffscreenSkinning: isBossUnit);
             return root;
         }
 
@@ -767,6 +801,9 @@ namespace AbyssGame
 
         public static void SpawnGroundTelegraph(Vector3 pos, float radius, float delay, Color color, System.Action onDetonate, Vector3 boxSize = default, Quaternion rot = default)
         {
+            if (onDetonate != null && boxSize == default && CoopDungeonSync.IsActive && CoopDungeonSync.IsHost)
+                CoopDungeonSync.Instance.HostBroadcastTelegraph(pos, radius, delay, color);
+
             var go = new GameObject("GroundTelegraph");
             go.transform.position = new Vector3(pos.x, 0.05f, pos.z);
             if (rot != default) go.transform.rotation = rot;
@@ -823,24 +860,15 @@ namespace AbyssGame
 
         public void Init(Color col, float radius, float dur)
         {
-            _col = Color.Lerp(col, Color.white, 0.25f);
-            _radius = Mathf.Max(0.8f, radius);
-            _dur = Mathf.Max(0.18f, dur);
+            _col = col;
+            _radius = Mathf.Clamp(radius, 0.5f, 3.2f);
+            _dur = Mathf.Max(0.16f, dur);
             _t = 0f;
             if (_mpb == null) _mpb = new MaterialPropertyBlock();
 
             Mesh hQuad = ObjMeshLoader.GetHorizontalQuadMesh();
-            if (_ringQuad == null)
-            {
-                var rq = new GameObject("ShockwaveRing");
-                rq.transform.SetParent(transform, false);
-                rq.AddComponent<MeshFilter>().sharedMesh = hQuad;
-                _ringRend = rq.AddComponent<MeshRenderer>();
-                _ringRend.sharedMaterial = EnsureAdditiveBurstMat(ref _sharedRingMat, "M_BurstShockRing", "VFX/Textures/T_Vfx_ShockRing");
-                _ringRend.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                _ringRend.receiveShadows = false;
-                _ringQuad = rq.transform;
-            }
+            if (_ringQuad != null)
+                _ringQuad.gameObject.SetActive(false);
 
             if (_flareBillboard == null)
             {
@@ -854,10 +882,6 @@ namespace AbyssGame
                 _flareBillboard = fq.transform;
             }
 
-            // Ground-align the shockwave ring just above the floor while keeping star-flare at impact height
-            float groundOffset = Mathf.Max(-transform.position.y + 0.05f, -1.15f);
-            _ringQuad.localPosition = new Vector3(0f, groundOffset, 0f);
-            _ringQuad.localRotation = Quaternion.identity;
             _flareBillboard.localPosition = Vector3.zero;
             UpdateVisual(0f);
         }
@@ -875,28 +899,28 @@ namespace AbyssGame
 
         private void UpdateVisual(float u)
         {
-            float ringDiam = Mathf.Lerp(0.35f, _radius * 2.25f, Mathf.Sqrt(u));
+            float ringDiam = Mathf.Lerp(0.24f, _radius * 1.35f, Mathf.Sqrt(u));
             if (_ringQuad != null)
             {
                 _ringQuad.localScale = new Vector3(ringDiam, 1f, ringDiam);
-                _ringQuad.localRotation = Quaternion.Euler(0f, _t * 140f, 0f);
-                SetAdditiveTint(_ringRend, _col, (1f - u) * 0.92f);
+                _ringQuad.localRotation = Quaternion.Euler(0f, _t * 120f, 0f);
+                SetAdditiveTint(_ringRend, _col, (1f - u) * 0.42f);
             }
 
             if (_flareBillboard != null)
             {
-                float flareSize = Mathf.Lerp(_radius * 1.45f, _radius * 0.25f, u);
+                float flareSize = Mathf.Lerp(_radius * 0.65f, _radius * 0.14f, u);
                 _flareBillboard.localScale = new Vector3(flareSize, 1f, flareSize);
                 if (Camera.main != null)
-                    _flareBillboard.rotation = Camera.main.transform.rotation * Quaternion.Euler(90f, _t * 180f, 0f);
-                SetAdditiveTint(_flareRend, Color.Lerp(_col, Color.white, 0.45f), (1f - u * u) * 0.95f);
+                    _flareBillboard.rotation = Camera.main.transform.rotation * Quaternion.Euler(90f, _t * 140f, 0f);
+                SetAdditiveTint(_flareRend, Color.Lerp(_col, Color.white, 0.22f), (1f - u * u) * 0.46f);
             }
         }
 
         private void SetAdditiveTint(Renderer r, Color c, float alpha)
         {
             if (r == null) return;
-            Color hdr = new Color(c.r * 1.85f, c.g * 1.85f, c.b * 1.85f, Mathf.Clamp01(alpha));
+            Color hdr = new Color(c.r * 1.15f, c.g * 1.15f, c.b * 1.15f, Mathf.Clamp01(alpha));
             _mpb.Clear();
             _mpb.SetColor("_BaseColor", hdr);
             _mpb.SetColor("_Color", hdr);
@@ -1036,21 +1060,22 @@ namespace AbyssGame
         {
             _col = col;
             _t = 0f;
-            _baseScale = scale;
-            _emphatic = scale >= 1.12f || (txt != null && txt.IndexOf('!') >= 0);
-            _vel = new Vector3(UnityEngine.Random.Range(-0.85f, 0.85f), _emphatic ? 2.65f : 1.95f, UnityEngine.Random.Range(-0.35f, 0.35f));
+            float clampedScale = Mathf.Clamp(scale, 0.55f, 1.05f);
+            _baseScale = clampedScale;
+            _emphatic = scale >= 1.05f || (txt != null && txt.IndexOf('!') >= 0);
+            _vel = new Vector3(UnityEngine.Random.Range(-0.95f, 0.95f), _emphatic ? 2.15f : 1.65f, UnityEngine.Random.Range(-0.45f, 0.45f));
 
             if (_tm == null) _tm = gameObject.AddComponent<TextMesh>();
             _tm.text = txt;
-            _tm.fontSize = _emphatic ? 56 : 48;
-            _tm.characterSize = 0.088f * scale;
+            _tm.fontSize = _emphatic ? 38 : 32;
+            _tm.characterSize = 0.042f * clampedScale;
             _tm.anchor = TextAnchor.MiddleCenter;
             _tm.alignment = TextAlignment.Center;
             _tm.fontStyle = FontStyle.Bold;
             _tm.color = col;
 
-            // Overshoot pop-in on frame 0
-            transform.localScale = Vector3.one * (_emphatic ? 1.48f : 1.22f);
+            // Crisp compact pop-in (never dominates the combat viewport)
+            transform.localScale = Vector3.one * (_emphatic ? 1.18f : 1.08f);
         }
 
         private void LateUpdate()
@@ -1061,15 +1086,15 @@ namespace AbyssGame
             _vel.x *= Mathf.Exp(-3.5f * dt);
             transform.position += _vel * dt;
 
-            float settle = _t < 0.14f
-                ? Mathf.Lerp(_emphatic ? 1.48f : 1.22f, 1.0f, _t / 0.14f)
-                : 1.0f;
+            float settle = _t < 0.12f
+                ? Mathf.Lerp(_emphatic ? 1.18f : 1.08f, 0.95f, _t / 0.12f)
+                : 0.95f;
             transform.localScale = Vector3.one * settle;
 
             Camera cam = Camera.main;
             if (cam != null) transform.rotation = cam.transform.rotation;
-            if (_tm != null) _tm.color = new Color(_col.r, _col.g, _col.b, Mathf.Clamp01(1.38f - _t * 1.42f));
-            if (_t >= 0.98f) GameObjectPool.ReleaseFloatingText(this);
+            if (_tm != null) _tm.color = new Color(_col.r, _col.g, _col.b, Mathf.Clamp01(1.30f - _t * 1.68f));
+            if (_t >= 0.78f) GameObjectPool.ReleaseFloatingText(this);
         }
     }
 
@@ -1079,7 +1104,7 @@ namespace AbyssGame
     /// </summary>
     public class CharacterHumanShadowCaster : MonoBehaviour
     {
-        public void Bind(Transform visualRoot, Animator anim, float scale = 1f)
+        public void Bind(Transform visualRoot, Animator anim, float scale = 1f, bool keepOffscreenSkinning = true)
         {
             Transform oldGroup = transform.Find("HumanGroundShadowGroup");
             if (oldGroup != null) Destroy(oldGroup.gameObject);
@@ -1090,7 +1115,7 @@ namespace AbyssGame
                 if (smr == null) continue;
                 smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
                 smr.receiveShadows = true;
-                smr.updateWhenOffscreen = true;
+                smr.updateWhenOffscreen = keepOffscreenSkinning;
             }
             foreach (var mr in visualRoot.GetComponentsInChildren<MeshRenderer>(true))
             {

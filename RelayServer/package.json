@@ -1,0 +1,12 @@
+{
+  "name": "abyssal-dungeon-relay",
+  "version": "1.0.0",
+  "description": "Zero-dependency WebSocket Room-Code Relay Server for Abyssal Dungeon 3D Online Co-op",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  }
+}

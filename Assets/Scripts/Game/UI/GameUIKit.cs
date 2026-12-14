@@ -176,7 +176,7 @@ namespace AbyssGame
                 case 3: basicName = "Song Kích";  heavyName = "Đoạt Mệnh"; break;
                 case 4: basicName = "Xạ Tiễn";    heavyName = "Xuyên Phá"; break;
                 case 5: basicName = "Ma Đạn";     heavyName = "Nổ Nguyên Tố"; break;
-                case 6: basicName = "Hắc Tiễn";   heavyName = "Hồn Bạo";   break;
+                case 6: basicName = "Hắc Trảm";   heavyName = "Hồn Phá";   break;
                 case 7: basicName = "Quyền Cước"; heavyName = "Long Chưởng"; break;
                 case 8: basicName = "Phong Trảm"; heavyName = "Nộ Thảo";   break;
                 case 9: basicName = "Thánh Chùy"; heavyName = "Thiên Phạt"; break;

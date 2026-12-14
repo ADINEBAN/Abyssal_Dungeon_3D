@@ -11,33 +11,97 @@ using UnityEngine;
 namespace AbyssGame
 {
     [Serializable]
+    public class NetHeroSnap
+    {
+        public int slot;
+        public float x, y, z, yaw, spd;
+        public float hp, maxHp, shield, mana;
+        public int flags; // bit0=dead, bit1=downed, bit2=walking, bit3=sprinting, bit4=bearForm
+    }
+
+    [Serializable]
+    public class NetMonsterSpawn
+    {
+        public int netId;
+        public string enemyId;
+        public float x, z;
+        public bool elite, miniBoss, isBoss;
+        public float maxHp;
+    }
+
+    [Serializable]
+    public class NetMonsterSnap
+    {
+        public int id;
+        public float x, y, z, yaw;
+        public float hp, maxHp;
+        public int phase;
+        public int flags; // bit0=dead, bit1=staggered
+    }
+
+    [Serializable]
     public class LobbyNetMsg
     {
-        public string op; // "join", "slot", "sync", "start", "hero_pos", "hero_skill", "boss_sync", "room_clear"
+        // Control & Lobby ops:
+        // "relay_host", "relay_hosted", "relay_join", "relay_joined", "relay_error", "relay_host_left", "peer_left"
+        // "join", "slot_assign", "slot", "sync", "start"
+        // Dungeon Co-op ops:
+        // "hero_state", "hero_act", "world_snap", "room_activate", "room_clear", "puzzle_pillar",
+        // "monster_kill", "telegraph_fx", "run_end"
+        public string op;
+        public string code;
+        public string reason;
+        public int peerId;
+        public int targetPeerId = -1;
+
         public int slot;
         public string name;
         public int classId;
         public int buildId;
+        public int level = 1;
         public bool ready;
         public int floor = 1;
+        public int seed = 0;
         public PartySlotInfo[] party;
 
-        // Phase 10: Real-time Dungeon Co-op Synchronization payload
-        public float px, py, pz, yaw;
-        public float hp, mana;
+        // Action / Combat / World payloads
+        public float px, py, pz, yaw, spd;
+        public float hp, maxHp, shield, mana;
+        public int flags;
+        public int actKind;   // 1=Basic, 2=Heavy, 3=Dodge, 4=Jump, 5=Skill, 6=Potion, 7=MonsterAttack
         public int skillSlot = -1;
+        public float ax, ay, az; // aim point
+        public float dx, dz;     // aim dir
+
         public int roomIdx = -1;
-        public float bossHp = -1f;
-        public int bossPhase = 1;
+        public int pillarIdx = -1;
+        public int netId = -1;
+        public float radius;
+        public float delay;
+        public float cr, cg, cb;
+        public int exp;
+        public int gold;
+        public int dropCount;
+        public int minRarity;
+        public bool isBoss;
+        public bool victory;
+
+        public NetHeroSnap[] heroSnaps;
+        public NetMonsterSpawn[] spawns;
+        public NetMonsterSnap[] monsterSnaps;
     }
 
     /// <summary>
-    /// Optional real TCP LAN Lobby Host/Client (127.0.0.1 or LAN IP, default port 7777)
-    /// that syncs party slots, class selection, ready state, and Dungeon start across instances,
-    /// while remaining 100% compatible with offline AI party play.
+    /// Dual-Transport Co-op Room Bridge supporting:
+    /// 1) Online Internet Co-op via 6-character Room Code through WebSocket Relay (ws:// or wss://)
+    /// 2) Direct TCP LAN Co-op (port 7777) for same-Wi-Fi play without external server
+    /// 3) Seamless offline Single-Player + AI Hunter Party fallback.
     /// </summary>
     public class LanRoomBridge : MonoBehaviour
     {
+        public const string RelayUrlPrefKey = "Abyssal_OnlineRelayUrl";
+        public const string DefaultRelayUrl = "ws://127.0.0.1:8787";
+
         private static LanRoomBridge _inst;
         public static LanRoomBridge I
         {
@@ -59,44 +123,184 @@ namespace AbyssGame
 
         public bool IsHosting { get; private set; }
         public bool IsConnectedClient { get; private set; }
+        public bool IsOnlineRelay { get; private set; }
+        public bool IsConnectingOnline { get; private set; }
         public static bool IsLanActive => _inst != null && (_inst.IsHosting || _inst.IsConnectedClient);
+        public static bool IsAuthoritativeHost => _inst == null || !_inst.IsConnectedClient;
+        public static bool IsRemoteClient => _inst != null && _inst.IsConnectedClient;
+
         public int LocalSlotIndex { get; private set; } = 0;
+        public int LocalPeerId { get; private set; } = 0;
+        public string OnlineRoomCode { get; private set; } = "";
+        public int DungeonSeed { get; private set; } = 0;
         public string StatusText = "Chế độ: Tổ đội Local + AI Hunter (Sẵn sàng)";
 
+        public event Action OnStatusChanged;
+        public event Action<LobbyNetMsg, string> OnCoopMessage;
+
+        // Direct TCP LAN state
         private TcpListener _listener;
-        private readonly List<TcpClient> _clients = new List<TcpClient>();
-        private TcpClient _clientConn;
-        private StreamWriter _clientWriter;
+        private readonly Dictionary<int, TcpClient> _lanClients = new Dictionary<int, TcpClient>();
+        private int _nextLanPeerId = 1;
+        private TcpClient _lanClientConn;
+        private StreamWriter _lanClientWriter;
+
+        // Online WebSocket Relay state
+        private OnlineRelayClient _relay;
+
+        // Shared peer->slot mapping on Host (slots 1..3)
+        private readonly Dictionary<int, int> _peerToSlot = new Dictionary<int, int>();
         private readonly ConcurrentQueue<string> _inbox = new ConcurrentQueue<string>();
         private volatile bool _running;
+
+        public string RelayUrl
+        {
+            get => PlayerPrefs.GetString(RelayUrlPrefKey, DefaultRelayUrl);
+            set
+            {
+                string norm = OnlineRelayClient.NormalizeWsUrl(value);
+                PlayerPrefs.SetString(RelayUrlPrefKey, norm);
+                PlayerPrefs.Save();
+            }
+        }
+
+        public int ConnectedHumanCount
+        {
+            get
+            {
+                int n = 0;
+                if (GameSession.I != null && GameSession.I.Party != null)
+                {
+                    for (int i = 0; i < GameSession.I.Party.Length; i++)
+                        if (GameSession.I.Party[i] != null && GameSession.I.Party[i].active && GameSession.I.Party[i].isHuman)
+                            n++;
+                }
+                return Mathf.Max(1, n);
+            }
+        }
 
         private void Awake()
         {
             if (_inst != null && _inst != this) { Destroy(gameObject); return; }
             _inst = this;
             DontDestroyOnLoad(gameObject);
+            Application.runInBackground = true;
         }
 
         private void OnApplicationQuit() => StopNetwork();
         private void OnDestroy() { if (_inst == this) StopNetwork(); }
+
+        private void SetStatus(string s)
+        {
+            StatusText = s;
+            OnStatusChanged?.Invoke();
+        }
+
+        // =====================================================================
+        // MODE 1: ONLINE INTERNET ROOM CODE (WEBSOCKET RELAY)
+        // =====================================================================
+
+        public void HostOnlineRoom(string relayUrl = null)
+        {
+            StopNetwork();
+            if (!string.IsNullOrWhiteSpace(relayUrl)) RelayUrl = relayUrl;
+            string targetUrl = RelayUrl;
+
+            Application.runInBackground = true;
+            IsOnlineRelay = true;
+            IsConnectingOnline = true;
+            LocalSlotIndex = 0;
+            LocalPeerId = 0;
+            _running = true;
+
+            GameSession.I.EnsureDefaultParty();
+            ResetHostSlotOwnership();
+            SetStatus($"Đang kết nối máy chủ Online ({targetUrl})...");
+
+            _relay = new OnlineRelayClient();
+            string hostReq = JsonUtility.ToJson(new LobbyNetMsg
+            {
+                op = "relay_host",
+                name = GameSession.I.Profile.heroName,
+                classId = GameSession.I.Profile.selectedClass,
+                buildId = GameSession.I.Profile.selectedBuild,
+                level = GameSession.I.Profile.level,
+                floor = GameSession.I.Profile.selectedFloor
+            });
+
+            _relay.ConnectAsync(
+                targetUrl,
+                hostReq,
+                onOpened: null,
+                onFailed: err => _inbox.Enqueue(JsonUtility.ToJson(new LobbyNetMsg { op = "relay_error", reason = "Không kết nối được Relay: " + err }))
+            );
+        }
+
+        public void JoinOnlineRoom(string roomCode, string relayUrl = null)
+        {
+            string cleanCode = (roomCode ?? "").Trim().ToUpperInvariant();
+            if (cleanCode.Length < 4)
+            {
+                SetStatus("Mã phòng không hợp lệ (cần mã 6 ký tự từ Chủ phòng).");
+                return;
+            }
+
+            StopNetwork();
+            if (!string.IsNullOrWhiteSpace(relayUrl)) RelayUrl = relayUrl;
+            string targetUrl = RelayUrl;
+
+            Application.runInBackground = true;
+            IsOnlineRelay = true;
+            IsConnectingOnline = true;
+            OnlineRoomCode = cleanCode;
+            _running = true;
+            SetStatus($"Đang vào phòng Online [{cleanCode}]...");
+
+            _relay = new OnlineRelayClient();
+            string joinReq = JsonUtility.ToJson(new LobbyNetMsg
+            {
+                op = "relay_join",
+                code = cleanCode,
+                name = GameSession.I.Profile.heroName,
+                classId = GameSession.I.Profile.selectedClass,
+                buildId = GameSession.I.Profile.selectedBuild,
+                level = GameSession.I.Profile.level,
+                ready = true
+            });
+
+            _relay.ConnectAsync(
+                targetUrl,
+                joinReq,
+                onOpened: null,
+                onFailed: err => _inbox.Enqueue(JsonUtility.ToJson(new LobbyNetMsg { op = "relay_error", reason = "Không kết nối được Relay: " + err }))
+            );
+        }
+
+        // =====================================================================
+        // MODE 2: DIRECT TCP LAN FALLBACK (PORT 7777)
+        // =====================================================================
 
         public bool StartHost(int port = 7777)
         {
             StopNetwork();
             try
             {
+                Application.runInBackground = true;
                 _listener = new TcpListener(IPAddress.Any, port);
                 _listener.Start();
                 _running = true;
                 IsHosting = true;
+                IsOnlineRelay = false;
                 LocalSlotIndex = 0;
-                StatusText = $"Đang mở phòng LAN tại cổng {port} (IP máy: {GetLocalIPv4()})";
-                ThreadPool.QueueUserWorkItem(_ => AcceptLoop());
+                LocalPeerId = 0;
+                ResetHostSlotOwnership();
+                SetStatus($"LAN Host đang mở cổng {port} (IP: {GetLocalIPv4()})");
+                ThreadPool.QueueUserWorkItem(_ => AcceptLanLoop());
                 return true;
             }
             catch (Exception e)
             {
-                StatusText = "Không thể mở cổng LAN: " + e.Message;
+                SetStatus("Không thể mở cổng LAN: " + e.Message);
                 return false;
             }
         }
@@ -106,20 +310,22 @@ namespace AbyssGame
             StopNetwork();
             try
             {
-                _clientConn = new TcpClient();
-                var ar = _clientConn.BeginConnect(hostIp.Trim(), port, null, null);
-                if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(2.0)))
+                Application.runInBackground = true;
+                _lanClientConn = new TcpClient { NoDelay = true };
+                var ar = _lanClientConn.BeginConnect(hostIp.Trim(), port, null, null);
+                if (!ar.AsyncWaitHandle.WaitOne(TimeSpan.FromSeconds(2.5)))
                 {
-                    _clientConn.Close();
-                    StatusText = $"Không tìm thấy phòng LAN tại {hostIp}:{port}";
+                    _lanClientConn.Close();
+                    SetStatus($"Không tìm thấy phòng LAN tại {hostIp}:{port}");
                     return false;
                 }
-                _clientConn.EndConnect(ar);
+                _lanClientConn.EndConnect(ar);
                 _running = true;
                 IsConnectedClient = true;
-                var stream = _clientConn.GetStream();
-                _clientWriter = new StreamWriter(stream, Encoding.UTF8) { AutoFlush = true };
-                ThreadPool.QueueUserWorkItem(_ => ReadStreamLoop(stream));
+                IsOnlineRelay = false;
+                var stream = _lanClientConn.GetStream();
+                _lanClientWriter = new StreamWriter(stream, Encoding.UTF8) { AutoFlush = true };
+                ThreadPool.QueueUserWorkItem(_ => ReadLanStreamLoop(stream, -1));
 
                 SendToHost(new LobbyNetMsg
                 {
@@ -127,14 +333,15 @@ namespace AbyssGame
                     name = GameSession.I.Profile.heroName,
                     classId = GameSession.I.Profile.selectedClass,
                     buildId = GameSession.I.Profile.selectedBuild,
-                    ready = false
+                    level = GameSession.I.Profile.level,
+                    ready = true
                 });
-                StatusText = $"Đã kết nối phòng LAN {hostIp}:{port}";
+                SetStatus($"Đã kết nối LAN {hostIp}:{port}");
                 return true;
             }
             catch (Exception e)
             {
-                StatusText = "Lỗi kết nối LAN: " + e.Message;
+                SetStatus("Lỗi kết nối LAN: " + e.Message);
                 return false;
             }
         }
@@ -144,36 +351,62 @@ namespace AbyssGame
             _running = false;
             IsHosting = false;
             IsConnectedClient = false;
+            IsOnlineRelay = false;
+            IsConnectingOnline = false;
             LocalSlotIndex = 0;
+            LocalPeerId = 0;
+            OnlineRoomCode = "";
+            _peerToSlot.Clear();
+
+            if (_relay != null)
+            {
+                try { _relay.Dispose(); } catch { }
+                _relay = null;
+            }
+
             try { _listener?.Stop(); } catch { }
             _listener = null;
-            lock (_clients)
+            lock (_lanClients)
             {
-                foreach (var c in _clients) { try { c.Close(); } catch { } }
-                _clients.Clear();
+                foreach (var kv in _lanClients) { try { kv.Value.Close(); } catch { } }
+                _lanClients.Clear();
             }
-            try { _clientConn?.Close(); } catch { }
-            _clientConn = null;
-            _clientWriter = null;
-            StatusText = "Chế độ: Tổ đội Local + AI Hunter";
+            try { _lanClientConn?.Close(); } catch { }
+            _lanClientConn = null;
+            _lanClientWriter = null;
+            while (_inbox.TryDequeue(out _)) { }
+            SetStatus("Chế độ: Tổ đội Local + AI Hunter");
         }
 
-        private void AcceptLoop()
+        private void ResetHostSlotOwnership()
+        {
+            _peerToSlot.Clear();
+            GameSession.I.EnsureDefaultParty();
+            for (int i = 0; i < 4; i++)
+            {
+                if (GameSession.I.Party[i] != null)
+                    GameSession.I.Party[i].isHuman = (i == 0);
+            }
+        }
+
+        private void AcceptLanLoop()
         {
             while (_running && _listener != null)
             {
                 try
                 {
                     TcpClient client = _listener.AcceptTcpClient();
-                    lock (_clients) _clients.Add(client);
+                    client.NoDelay = true;
+                    int peerId = Interlocked.Increment(ref _nextLanPeerId);
+                    lock (_lanClients) _lanClients[peerId] = client;
                     var stream = client.GetStream();
-                    ThreadPool.QueueUserWorkItem(_ => ReadStreamLoop(stream));
+                    ThreadPool.QueueUserWorkItem(_ => ReadLanStreamLoop(stream, peerId));
                 }
                 catch { break; }
             }
         }
 
-        private void ReadStreamLoop(NetworkStream stream)
+        private void ReadLanStreamLoop(NetworkStream stream, int lanPeerId)
         {
             try
             {
@@ -183,12 +416,38 @@ namespace AbyssGame
                     {
                         string line = reader.ReadLine();
                         if (line == null) break;
+                        if (lanPeerId > 0)
+                        {
+                            // Stamp peerId for LAN clients on Host
+                            try
+                            {
+                                var m = JsonUtility.FromJson<LobbyNetMsg>(line);
+                                if (m != null)
+                                {
+                                    m.peerId = lanPeerId;
+                                    line = JsonUtility.ToJson(m);
+                                }
+                            }
+                            catch { }
+                        }
                         _inbox.Enqueue(line);
                     }
                 }
             }
             catch { }
+            finally
+            {
+                if (lanPeerId > 0)
+                {
+                    lock (_lanClients) _lanClients.Remove(lanPeerId);
+                    _inbox.Enqueue(JsonUtility.ToJson(new LobbyNetMsg { op = "peer_left", peerId = lanPeerId }));
+                }
+            }
         }
+
+        // =====================================================================
+        // PUBLIC MESSAGING API (SHARED BY LOBBY + DUNGEON CO-OP SYNC)
+        // =====================================================================
 
         public void BroadcastFromHost()
         {
@@ -196,17 +455,26 @@ namespace AbyssGame
             var msg = new LobbyNetMsg
             {
                 op = "sync",
+                code = OnlineRoomCode,
                 floor = GameSession.I.Profile.selectedFloor,
                 party = GameSession.I.Party
             };
-            BroadcastRaw(JsonUtility.ToJson(msg));
+            SendPacketFromHost(msg);
         }
 
         public void BroadcastStartDungeon()
         {
             if (!IsHosting) return;
-            var msg = new LobbyNetMsg { op = "start", floor = GameSession.I.Profile.selectedFloor, party = GameSession.I.Party };
-            BroadcastRaw(JsonUtility.ToJson(msg));
+            DungeonSeed = UnityEngine.Random.Range(1000, 999999);
+            var msg = new LobbyNetMsg
+            {
+                op = "start",
+                code = OnlineRoomCode,
+                floor = GameSession.I.Profile.selectedFloor,
+                seed = DungeonSeed,
+                party = GameSession.I.Party
+            };
+            SendPacketFromHost(msg);
         }
 
         public void NotifyClientSlotUpdate(bool ready)
@@ -219,184 +487,301 @@ namespace AbyssGame
                 name = GameSession.I.Profile.heroName,
                 classId = GameSession.I.Profile.selectedClass,
                 buildId = GameSession.I.Profile.selectedBuild,
+                level = GameSession.I.Profile.level,
                 ready = ready
             });
         }
 
-        private void SendToHost(LobbyNetMsg m)
-        {
-            try { _clientWriter?.WriteLine(JsonUtility.ToJson(m)); } catch { }
-        }
-
-        private void BroadcastRaw(string json)
-        {
-            byte[] bytes = Encoding.UTF8.GetBytes(json + "\n");
-            lock (_clients)
-            {
-                for (int i = _clients.Count - 1; i >= 0; i--)
-                {
-                    try { _clients[i].GetStream().Write(bytes, 0, bytes.Length); }
-                    catch { _clients.RemoveAt(i); }
-                }
-            }
-        }
-
-        private float _netTickTimer;
-
-        public string GetCoopModeBanner()
-        {
-            if (IsHosting) return $"CO-OP LAN HOST (Cổng 7777 | { _clients.Count } Client kết nối)";
-            if (IsConnectedClient) return $"CO-OP LAN CLIENT (Slot #{LocalSlotIndex + 1})";
-            return $"SINGLE-PLAYER + AI PARTY ({GameSession.I.ActivePartyCount()} Hunters)";
-        }
-
         public void BroadcastHeroSkill(int slotIdx, int skillIndex)
         {
-            if (!IsHosting && !IsConnectedClient) return;
-            var msg = new LobbyNetMsg { op = "hero_skill", slot = slotIdx, skillSlot = skillIndex };
-            if (IsHosting) BroadcastRaw(JsonUtility.ToJson(msg));
+            if (!IsLanActive) return;
+            var msg = new LobbyNetMsg
+            {
+                op = "hero_act",
+                slot = slotIdx,
+                actKind = 5,
+                skillSlot = skillIndex
+            };
+            if (IsHosting) SendPacketFromHost(msg);
             else SendToHost(msg);
         }
 
-        private void TickDungeonStateSync()
+        public void SendToHost(LobbyNetMsg m)
         {
-            if (!IsHosting && !IsConnectedClient) return;
-            var dw = DungeonWorldBuilder.Instance;
-            if (dw == null || dw.LocalHero == null) return;
-
-            _netTickTimer -= Time.unscaledDeltaTime;
-            if (_netTickTimer > 0f) return;
-            _netTickTimer = 0.08f; // ~12.5 Hz state sync
-
-            var h = dw.LocalHero;
-            var posMsg = new LobbyNetMsg
+            if (m == null) return;
+            string json = JsonUtility.ToJson(m);
+            if (IsOnlineRelay)
             {
-                op = "hero_pos",
-                slot = LocalSlotIndex,
-                px = h.transform.position.x,
-                py = h.transform.position.y,
-                pz = h.transform.position.z,
-                yaw = h.transform.eulerAngles.y,
-                hp = h.Hp,
-                mana = h.Mana
-            };
+                _relay?.EnqueueText(json);
+            }
+            else
+            {
+                try { _lanClientWriter?.WriteLine(json); } catch { }
+            }
+        }
 
+        public void SendPacketFromHost(LobbyNetMsg m, int targetPeerId = -1)
+        {
+            if (!IsHosting || m == null) return;
+            m.targetPeerId = targetPeerId;
+            BroadcastRaw(JsonUtility.ToJson(m), targetPeerId);
+        }
+
+        public void BroadcastRaw(string json, int targetPeerId = -1)
+        {
+            if (!IsHosting || string.IsNullOrEmpty(json)) return;
+            if (IsOnlineRelay)
+            {
+                _relay?.EnqueueText(json);
+                return;
+            }
+
+            byte[] bytes = Encoding.UTF8.GetBytes(json + "\n");
+            lock (_lanClients)
+            {
+                var dead = new List<int>();
+                foreach (var kv in _lanClients)
+                {
+                    if (targetPeerId > 0 && kv.Key != targetPeerId) continue;
+                    try { kv.Value.GetStream().Write(bytes, 0, bytes.Length); }
+                    catch { dead.Add(kv.Key); }
+                }
+                for (int i = 0; i < dead.Count; i++) _lanClients.Remove(dead[i]);
+            }
+        }
+
+        public string GetCoopModeBanner()
+        {
             if (IsHosting)
             {
-                BroadcastRaw(JsonUtility.ToJson(posMsg));
-                if (AbyssalBossAI.ActiveBoss != null)
-                {
-                    var bossUnit = AbyssalBossAI.ActiveBoss.GetComponent<ActorUnit>();
-                    if (bossUnit != null)
-                    {
-                        BroadcastRaw(JsonUtility.ToJson(new LobbyNetMsg
-                        {
-                            op = "boss_sync",
-                            bossHp = bossUnit.Hp,
-                            bossPhase = AbyssalBossAI.ActiveBoss.Phase
-                        }));
-                    }
-                }
+                if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
+                    return $"ONLINE HOST • MÃ: {OnlineRoomCode} ({ConnectedHumanCount}/4 Người)";
+                return $"LAN HOST • IP {GetLocalIPv4()}:7777 ({ConnectedHumanCount}/4 Người)";
             }
-            else if (IsConnectedClient)
+            if (IsConnectedClient)
             {
-                SendToHost(posMsg);
+                if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
+                    return $"ONLINE CLIENT • PHÒNG {OnlineRoomCode} (Slot #{LocalSlotIndex + 1})";
+                return $"LAN CLIENT (Slot #{LocalSlotIndex + 1})";
             }
+            return $"SINGLE-PLAYER + AI PARTY ({GameSession.I.ActivePartyCount()} Hunters)";
         }
 
-        private void ApplyRemoteDungeonSync(LobbyNetMsg msg)
-        {
-            var dw = DungeonWorldBuilder.Instance;
-            if (dw == null) return;
-
-            if (msg.op == "hero_pos" && msg.slot >= 0 && msg.slot < dw.PartyUnits.Count && msg.slot != LocalSlotIndex)
-            {
-                var unit = dw.PartyUnits[msg.slot];
-                if (unit != null && !unit.IsDead)
-                {
-                    unit.transform.position = Vector3.Lerp(unit.transform.position, new Vector3(msg.px, msg.py, msg.pz), 0.55f);
-                    unit.transform.rotation = Quaternion.Euler(0f, msg.yaw, 0f);
-                    unit.Hp = Mathf.Clamp(msg.hp, 1f, unit.MaxHp);
-                    unit.Mana = Mathf.Clamp(msg.mana, 0f, unit.MaxMana);
-                }
-            }
-            else if (msg.op == "boss_sync" && IsConnectedClient && AbyssalBossAI.ActiveBoss != null)
-            {
-                var bossUnit = AbyssalBossAI.ActiveBoss.GetComponent<ActorUnit>();
-                if (bossUnit != null && msg.bossHp > 0f)
-                {
-                    bossUnit.Hp = Mathf.Min(bossUnit.Hp, msg.bossHp);
-                }
-            }
-        }
+        // =====================================================================
+        // MAIN-THREAD MESSAGE PUMP
+        // =====================================================================
 
         private void Update()
         {
-            TickDungeonStateSync();
-            while (_inbox.TryDequeue(out string json))
+            if (_relay != null)
             {
+                while (_relay.Inbox.TryDequeue(out string wsMsg))
+                    _inbox.Enqueue(wsMsg);
+
+                while (_relay.Errors.TryDequeue(out string err))
+                {
+                    IsConnectingOnline = false;
+                    if (IsOnlineRelay)
+                    {
+                        IsHosting = false;
+                        IsConnectedClient = false;
+                        SetStatus("Mất kết nối Online: " + err);
+                    }
+                }
+            }
+
+            int processed = 0;
+            while (processed < 128 && _inbox.TryDequeue(out string json))
+            {
+                processed++;
                 try
                 {
                     var msg = JsonUtility.FromJson<LobbyNetMsg>(json);
-                    if (msg == null) continue;
-
-                    if (IsHosting)
-                    {
-                        if (msg.op == "join")
-                        {
-                            // Assign an AI/empty slot (1..3) to the joining human player
-                            int targetSlot = 1;
-                            for (int i = 1; i < 4; i++)
-                                if (!GameSession.I.Party[i].active || !GameSession.I.Party[i].isHuman) { targetSlot = i; break; }
-
-                            GameSession.I.Party[targetSlot] = new PartySlotInfo
-                            {
-                                active = true, isHuman = true, playerName = msg.name + " (LAN)",
-                                classId = msg.classId, buildId = msg.buildId, level = 1, ready = msg.ready
-                            };
-                            GameSession.I.NotifyPartyChanged();
-                            BroadcastFromHost();
-                        }
-                        else if (msg.op == "slot" && msg.slot >= 1 && msg.slot < 4)
-                        {
-                            var s = GameSession.I.Party[msg.slot];
-                            s.classId = msg.classId;
-                            s.buildId = msg.buildId;
-                            s.ready = msg.ready;
-                            GameSession.I.NotifyPartyChanged();
-                            BroadcastFromHost();
-                        }
-                        else if (msg.op == "hero_pos" || msg.op == "hero_skill")
-                        {
-                            ApplyRemoteDungeonSync(msg);
-                            BroadcastRaw(json);
-                        }
-                    }
-                    else if (IsConnectedClient)
-                    {
-                        if (msg.op == "hero_pos" || msg.op == "boss_sync" || msg.op == "hero_skill")
-                        {
-                            ApplyRemoteDungeonSync(msg);
-                        }
-                        else if (msg.op == "sync" && msg.party != null && msg.party.Length == 4)
-                        {
-                            GameSession.I.Party = msg.party;
-                            GameSession.I.Profile.selectedFloor = msg.floor;
-                            for (int i = 1; i < 4; i++)
-                                if (msg.party[i] != null && msg.party[i].isHuman && msg.party[i].playerName.StartsWith(GameSession.I.Profile.heroName))
-                                    LocalSlotIndex = i;
-                            GameSession.I.NotifyPartyChanged();
-                        }
-                        else if (msg.op == "start")
-                        {
-                            if (msg.party != null && msg.party.Length == 4) GameSession.I.Party = msg.party;
-                            GameSession.I.Profile.selectedFloor = msg.floor;
-                            GameSession.GoToScene("Dungeon");
-                        }
-                    }
+                    if (msg == null || string.IsNullOrEmpty(msg.op)) continue;
+                    HandleIncomingMessage(msg, json);
                 }
                 catch { }
             }
+        }
+
+        private void HandleIncomingMessage(LobbyNetMsg msg, string rawJson)
+        {
+            // 1. Relay Control Handshakes
+            if (msg.op == "relay_hosted")
+            {
+                IsConnectingOnline = false;
+                IsHosting = true;
+                IsConnectedClient = false;
+                LocalSlotIndex = 0;
+                LocalPeerId = 0;
+                OnlineRoomCode = msg.code ?? "";
+                GameSession.I.RoomCode = OnlineRoomCode;
+                GameSession.I.RoomCreated = true;
+                SetStatus($"ONLINE HOST • Mã phòng: {OnlineRoomCode} (Gửi mã này cho bạn!)");
+                GameSession.I.NotifyPartyChanged();
+                return;
+            }
+
+            if (msg.op == "relay_joined")
+            {
+                IsConnectingOnline = false;
+                IsHosting = false;
+                IsConnectedClient = true;
+                LocalPeerId = msg.peerId;
+                OnlineRoomCode = msg.code ?? OnlineRoomCode;
+                GameSession.I.RoomCode = OnlineRoomCode;
+                SetStatus($"Đã vào phòng Online [{OnlineRoomCode}] • Đang đồng bộ tổ đội...");
+                return;
+            }
+
+            if (msg.op == "relay_error")
+            {
+                IsConnectingOnline = false;
+                IsHosting = false;
+                IsConnectedClient = false;
+                SetStatus("Lỗi Online: " + (string.IsNullOrEmpty(msg.reason) ? "Không kết nối được" : msg.reason));
+                return;
+            }
+
+            if (msg.op == "relay_host_left")
+            {
+                StopNetwork();
+                SetStatus("Chủ phòng đã thoát — đã chuyển về chế độ Local + AI.");
+                return;
+            }
+
+            // 2. Host Lobby & Peer Management
+            if (IsHosting)
+            {
+                if (msg.op == "join")
+                {
+                    int targetSlot = FindFreeHumanSlot();
+                    if (targetSlot < 0)
+                    {
+                        SendPacketFromHost(new LobbyNetMsg { op = "relay_error", reason = "Phòng đã đủ 4/4 người chơi!" }, msg.peerId);
+                        return;
+                    }
+
+                    _peerToSlot[msg.peerId] = targetSlot;
+                    GameSession.I.Party[targetSlot] = new PartySlotInfo
+                    {
+                        active = true,
+                        isHuman = true,
+                        playerName = string.IsNullOrWhiteSpace(msg.name) ? $"Hunter #{targetSlot + 1}" : msg.name.Trim(),
+                        classId = Mathf.Clamp(msg.classId, 0, 9),
+                        buildId = Mathf.Clamp(msg.buildId, 0, 2),
+                        level = Mathf.Max(1, msg.level),
+                        ready = true
+                    };
+                    GameSession.I.NotifyPartyChanged();
+
+                    // Explicit slot assignment prevents name-collision bugs!
+                    SendPacketFromHost(new LobbyNetMsg
+                    {
+                        op = "slot_assign",
+                        slot = targetSlot,
+                        code = OnlineRoomCode
+                    }, msg.peerId);
+                    BroadcastFromHost();
+                    SetStatus(IsOnlineRelay
+                        ? $"ONLINE HOST • Mã: {OnlineRoomCode} ({ConnectedHumanCount}/4 Người)"
+                        : $"LAN HOST • IP {GetLocalIPv4()}:7777 ({ConnectedHumanCount}/4 Người)");
+                    return;
+                }
+
+                if (msg.op == "peer_left")
+                {
+                    if (_peerToSlot.TryGetValue(msg.peerId, out int leftSlot))
+                    {
+                        _peerToSlot.Remove(msg.peerId);
+                        if (leftSlot >= 1 && leftSlot < 4 && GameSession.I.Party[leftSlot] != null)
+                        {
+                            var s = GameSession.I.Party[leftSlot];
+                            s.isHuman = false;
+                            if (!s.playerName.EndsWith("(AI)")) s.playerName += " (AI)";
+                            GameSession.I.NotifyPartyChanged();
+                            BroadcastFromHost();
+                        }
+                        OnCoopMessage?.Invoke(new LobbyNetMsg { op = "peer_left", slot = leftSlot, peerId = msg.peerId }, rawJson);
+                        SetStatus(IsOnlineRelay
+                            ? $"ONLINE HOST • Mã: {OnlineRoomCode} ({ConnectedHumanCount}/4 Người)"
+                            : $"LAN HOST • IP {GetLocalIPv4()}:7777 ({ConnectedHumanCount}/4 Người)");
+                    }
+                    return;
+                }
+
+                if (msg.op == "slot")
+                {
+                    int assignedSlot = _peerToSlot.TryGetValue(msg.peerId, out int mapped) ? mapped : msg.slot;
+                    if (assignedSlot >= 1 && assignedSlot < 4 && GameSession.I.Party[assignedSlot] != null)
+                    {
+                        var s = GameSession.I.Party[assignedSlot];
+                        s.isHuman = true;
+                        if (!string.IsNullOrWhiteSpace(msg.name)) s.playerName = msg.name.Trim();
+                        s.classId = Mathf.Clamp(msg.classId, 0, 9);
+                        s.buildId = Mathf.Clamp(msg.buildId, 0, 2);
+                        s.level = Mathf.Max(1, msg.level);
+                        s.ready = msg.ready;
+                        GameSession.I.NotifyPartyChanged();
+                        BroadcastFromHost();
+                    }
+                    return;
+                }
+
+                // Forward remaining Dungeon packets to CoopDungeonSync
+                OnCoopMessage?.Invoke(msg, rawJson);
+                return;
+            }
+
+            // 3. Connected Client Lobby & Dungeon Messages
+            if (IsConnectedClient)
+            {
+                if (msg.op == "slot_assign")
+                {
+                    LocalSlotIndex = Mathf.Clamp(msg.slot, 1, 3);
+                    if (!string.IsNullOrEmpty(msg.code)) OnlineRoomCode = msg.code;
+                    SetStatus(IsOnlineRelay
+                        ? $"ONLINE CLIENT • Phòng {OnlineRoomCode} • Bạn là Slot #{LocalSlotIndex + 1}"
+                        : $"LAN CLIENT • Bạn là Slot #{LocalSlotIndex + 1}");
+                    GameSession.I.NotifyPartyChanged();
+                    return;
+                }
+
+                if (msg.op == "sync" && msg.party != null && msg.party.Length == 4)
+                {
+                    GameSession.I.Party = msg.party;
+                    GameSession.I.Profile.selectedFloor = Mathf.Max(1, msg.floor);
+                    if (!string.IsNullOrEmpty(msg.code))
+                    {
+                        OnlineRoomCode = msg.code;
+                        GameSession.I.RoomCode = msg.code;
+                    }
+                    GameSession.I.NotifyPartyChanged();
+                    return;
+                }
+
+                if (msg.op == "start")
+                {
+                    if (msg.party != null && msg.party.Length == 4) GameSession.I.Party = msg.party;
+                    GameSession.I.Profile.selectedFloor = Mathf.Max(1, msg.floor);
+                    DungeonSeed = msg.seed;
+                    GameSession.GoToScene("Dungeon");
+                    return;
+                }
+
+                // Forward Dungeon packets to CoopDungeonSync
+                OnCoopMessage?.Invoke(msg, rawJson);
+            }
+        }
+
+        private int FindFreeHumanSlot()
+        {
+            for (int i = 1; i < 4; i++)
+            {
+                if (GameSession.I.Party[i] == null || !GameSession.I.Party[i].active || !GameSession.I.Party[i].isHuman)
+                    return i;
+            }
+            return -1;
         }
 
         public static string GetLocalIPv4()
@@ -412,4 +797,3 @@ namespace AbyssGame
         }
     }
 }
-

@@ -29,6 +29,8 @@ namespace AbyssGame
         private static readonly int HashSkillAlt = Animator.StringToHash("SkillAlt");
         private static readonly int HashDodge = Animator.StringToHash("Dodge");
         private static readonly int HashDead = Animator.StringToHash("IsDead");
+        private static readonly int HashLocomotion = Animator.StringToHash("Locomotion");
+        private static readonly int HashLobbyShowcase = Animator.StringToHash("LobbyShowcase");
 
         private Vector3 _prevPos;
         private float _prevYaw;
@@ -51,6 +53,10 @@ namespace AbyssGame
         private bool _rightWasAdvancing;
         private Transform _leftFootBone;
         private Transform _rightFootBone;
+        private readonly HeroLowerBodyPoseRig _lowerBodyRig = new HeroLowerBodyPoseRig();
+        private bool _jumpAirActive;
+        private float _jumpTuckWeight;
+        private float _landingBend;
         private static readonly RaycastHit[] _stepRayHits = new RaycastHit[12];
 
         public FootstepSurface CurrentSurface { get; private set; } = FootstepSurface.Stone;
@@ -80,15 +86,13 @@ namespace AbyssGame
 
             if (_unit != null && _unit.MainVisual != null)
             {
-                var all = _unit.MainVisual.GetComponentsInChildren<Transform>(true);
-                for (int i = 0; i < all.Length; i++)
-                {
-                    string n = all[i].name;
-                    if (_leftFootBone == null && (n.IndexOf("Bip001 L Foot", System.StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("LeftFoot", System.StringComparison.OrdinalIgnoreCase) >= 0))
-                        _leftFootBone = all[i];
-                    else if (_rightFootBone == null && (n.IndexOf("Bip001 R Foot", System.StringComparison.OrdinalIgnoreCase) >= 0 || n.IndexOf("RightFoot", System.StringComparison.OrdinalIgnoreCase) >= 0))
-                        _rightFootBone = all[i];
-                }
+                _lowerBodyRig.Bind(_unit.MainVisual.transform, _cachedAnim);
+                if (_leftFootBone == null) _leftFootBone = _lowerBodyRig.LeftFoot;
+                if (_rightFootBone == null) _rightFootBone = _lowerBodyRig.RightFoot;
+            }
+            else
+            {
+                _lowerBodyRig.Clear();
             }
 
             if (_cachedAnim == null || _cachedAnim.runtimeAnimatorController == null) return;
@@ -173,19 +177,39 @@ namespace AbyssGame
         public void NotifyJumpTakeoff()
         {
             _squashY = 1.09f;
+            _jumpAirActive = true;
+            _landingBend = 0f;
             TriggerAction("Jump");
-            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.08f, new Color(0.82f, 0.78f, 0.72f), 0.75f, 0.22f);
+            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.08f, new Color(0.84f, 0.80f, 0.72f), 0.85f, 0.24f);
+            if (_unit != null && _unit.Team == Team.Hero)
+            {
+                FootstepSurface surf = DetectSurfaceUnderFoot(transform.position, out float gy);
+                FootstepSurfaceVFX.Spawn(new Vector3(transform.position.x, gy + 0.02f, transform.position.z), surf, isSprint: true, isLanding: true, Vector3.zero, scaleMult: 0.85f);
+            }
         }
 
         public void SpawnDodgeGhost()
         {
             Color col = _unit != null && _unit.HeroClass != null
                 ? _unit.HeroClass.color
-                : new Color(0.45f, 0.85f, 1f);
+                : new Color(0.62f, 0.64f, 0.72f);
+
+            // Subtle smoky class-accent mist tint (never saturated neon!)
+            Color smokeMistTint = Color.Lerp(new Color(0.45f, 0.44f, 0.50f, 1f), col, 0.48f);
+            smokeMistTint.a = 0.42f;
 
             var mgr = AbyssalDungeon.VFX.VFXManager.EnsureInstance();
             if (mgr != null)
             {
+                mgr.SpawnVFX(
+                    AbyssalDungeon.VFX.VFXType.DodgeTrail,
+                    transform.position + Vector3.up * 0.68f,
+                    transform.rotation,
+                    0.82f,
+                    smokeMistTint,
+                    null,
+                    0.96f);
+
                 if (_unit != null && _unit.HeroClass != null && _unit.HeroClass.id == 3)
                 {
                     mgr.SpawnVFX(
@@ -195,18 +219,8 @@ namespace AbyssGame
                         0.38f,
                         null,
                         null,
-                        0.95f);
-                    return;
+                        0.92f);
                 }
-
-                mgr.SpawnVFX(
-                    AbyssalDungeon.VFX.VFXType.DodgeTrail,
-                    transform.position + Vector3.up * 0.9f,
-                    transform.rotation,
-                    0.28f,
-                    col,
-                    null,
-                    0.85f);
             }
         }
 
@@ -223,9 +237,9 @@ namespace AbyssGame
             _prevPos = transform.position;
             Vector3 planarDelta = new Vector3(delta.x, 0f, delta.z);
             float rawPlanarSpeed = Mathf.Clamp(planarDelta.magnitude / dt, 0f, 18f);
-            float speedFilterRate = rawPlanarSpeed > _filteredPlanarSpeed ? 20f : 24f;
+            float speedFilterRate = rawPlanarSpeed > _filteredPlanarSpeed ? 20f : 28f;
             _filteredPlanarSpeed = Mathf.Lerp(_filteredPlanarSpeed, rawPlanarSpeed, 1f - Mathf.Exp(-speedFilterRate * dt));
-            if (rawPlanarSpeed < 0.04f && _filteredPlanarSpeed < 0.08f) _filteredPlanarSpeed = 0f;
+            if (rawPlanarSpeed < 0.08f && _filteredPlanarSpeed < 0.14f) _filteredPlanarSpeed = 0f;
             float actualPlanarSpeed = _filteredPlanarSpeed;
 
             bool grounded = _unit.IsGroundedUnit;
@@ -233,6 +247,8 @@ namespace AbyssGame
             {
                 // Crisp landing knee compression + surface-matched landing audio & VFX
                 _squashY = 0.89f;
+                _landingBend = 1.0f;
+                _jumpAirActive = false;
                 EmitSurfaceFootstep(isLanding: true, isSprint: true, isWalk: false, planarDelta);
             }
             _wasGrounded = grounded;
@@ -240,7 +256,7 @@ namespace AbyssGame
             // Normalized locomotion tier: 0 = Idle, 0.45 = Walk, 1.0 = Run, 1.45 = Sprint
             float baseMove = Mathf.Max(2.5f, _unit.EffectiveMoveSpeed());
             float targetNormSpeed = 0f;
-            if (!_unit.IsDead && !_unit.IsDowned && actualPlanarSpeed > 0.14f)
+            if (!_unit.IsDead && !_unit.IsDowned && actualPlanarSpeed > 0.20f)
             {
                 float ratio = actualPlanarSpeed / baseMove;
                 if (ratio < 0.68f)
@@ -251,8 +267,9 @@ namespace AbyssGame
                     targetNormSpeed = Mathf.Clamp(1.0f + (ratio - 1.0f) * 1.15f, 1.0f, 1.48f); // Sprint
             }
 
-            float accelRate = targetNormSpeed > _smoothedAnimSpeed ? 11f : 15f;
+            float accelRate = targetNormSpeed > _smoothedAnimSpeed ? 12f : 22f;
             _smoothedAnimSpeed = Mathf.MoveTowards(_smoothedAnimSpeed, targetNormSpeed, accelRate * dt);
+            if (targetNormSpeed <= 0.001f && _smoothedAnimSpeed < 0.015f) _smoothedAnimSpeed = 0f;
 
             if (_cachedAnim != null)
             {
@@ -272,11 +289,11 @@ namespace AbyssGame
                     _cachedAnim.SetFloat(HashLocoMult, _smoothedStrideMult);
             }
 
-            // 2. Exact 1-to-1 Foot Bone Touchdown Synchronization (Local Player Audio + Surface VFX)
+            // 2. Exact 1-to-1 Foot Bone Touchdown Synchronization (Heroes only — skips wasted raycasts on 6-9 chasing monsters!)
             if (_stepCooldownTimer > 0f)
                 _stepCooldownTimer = Mathf.Max(0f, _stepCooldownTimer - dt);
 
-            if (grounded && !_unit.IsDead && actualPlanarSpeed > 0.45f && !_unit.IsInvincible && _unit.BasicAttackCd <= 0.05f)
+            if (_unit.Team == Team.Hero && grounded && !_unit.IsDead && actualPlanarSpeed > 0.45f && !_unit.IsInvincible && _unit.BasicAttackCd <= 0.05f)
             {
                 bool isWalk = actualPlanarSpeed < 3.0f || _unit.IsWalking;
                 float minStepInterval = _unit.IsSprinting ? 0.30f : (isWalk ? 0.50f : 0.38f);
@@ -385,6 +402,61 @@ namespace AbyssGame
                     Vector3 bs = _unit.VisualBaseScaleVec;
                     if (bs.sqrMagnitude < 0.01f) bs = Vector3.one * Mathf.Max(0.1f, _unit.VisualBaseScale);
                     _unit.MainVisual.transform.localScale = new Vector3(bs.x * invXz, bs.y * _squashY, bs.z * invXz);
+                }
+
+                // 4. Post-Animator Hero Lower-Body Polish:
+                //    - Zero idle foot sliding (locks Pelvis/Thigh/Calf/Foot/Toe cleanly to planted stance when standing still)
+                //    - Athletic knee-tuck pose throughout Jump arc + shock-absorbing landing bend
+                if (_unit.Team == Team.Hero && _lowerBodyRig.IsBound && _cachedAnim != null)
+                {
+                    bool inIdleState = !_cachedAnim.IsInTransition(0);
+                    if (inIdleState)
+                    {
+                        var st = _cachedAnim.GetCurrentAnimatorStateInfo(0);
+                        inIdleState = st.shortNameHash == HashLocomotion || st.shortNameHash == HashLobbyShowcase;
+                    }
+
+                    bool wantIdlePlant = grounded
+                        && inIdleState
+                        && !_unit.IsDead
+                        && !_unit.IsDowned
+                        && !_unit.IsInvincible
+                        && actualPlanarSpeed <= 0.14f
+                        && _smoothedAnimSpeed <= 0.03f;
+
+                    _lowerBodyRig.UpdateIdleFootPlant(wantIdlePlant, dt);
+
+                    bool airborneJump = !grounded
+                        && !_unit.IsDead
+                        && !_unit.IsDowned
+                        && (_jumpAirActive || _unit.VerticalVelocity > 1.2f || transform.position.y > 0.15f);
+
+                    if (airborneJump)
+                    {
+                        _jumpAirActive = true;
+                        float vy = _unit.VerticalVelocity;
+                        float targetTuck;
+                        if (vy > 4.2f)
+                            targetTuck = 0.94f;
+                        else if (vy >= -3.6f)
+                            targetTuck = 1.0f;
+                        else
+                            targetTuck = Mathf.Lerp(1.0f, 0.34f, Mathf.InverseLerp(-3.6f, -8.2f, vy));
+
+                        float rate = targetTuck > _jumpTuckWeight ? 18f : 11f;
+                        _jumpTuckWeight = Mathf.MoveTowards(_jumpTuckWeight, targetTuck, rate * dt);
+                    }
+                    else
+                    {
+                        _jumpAirActive = false;
+                        _jumpTuckWeight = Mathf.MoveTowards(_jumpTuckWeight, 0f, 24f * dt);
+                    }
+
+                    if (_landingBend > 0f)
+                        _landingBend = Mathf.Max(0f, _landingBend - 5.6f * dt);
+
+                    if (_jumpTuckWeight > 0.001f || _landingBend > 0.001f)
+                        _lowerBodyRig.ApplyJumpAndLandingPose(transform, _jumpTuckWeight, _landingBend);
                 }
             }
         }
@@ -687,6 +759,281 @@ namespace AbyssGame
             float u = Mathf.Clamp01(_t / _dur);
             transform.localScale = _initScale * Mathf.Lerp(1f, 0.72f, u);
             if (_t >= _dur) Destroy(gameObject);
+        }
+    }
+
+    /// <summary>
+    /// Shared post-Animator lower-body pose rig for all 10 hero skeletons (3ds Max Biped + Humanoid fallback):
+    /// 1) Locks lower-body bones (Root/Bip001 + Pelvis + Thigh/Calf/Foot/Toe) cleanly when standing idle
+    ///    so feet NEVER skate or slide sideways on the floor while Spine/Arms/Head continue natural breathing.
+    /// 2) Drives an athletic staggered knee-tuck pose across the entire Jump arc + soft landing knee cushion.
+    /// Zero per-frame GC allocations.
+    /// </summary>
+    public sealed class HeroLowerBodyPoseRig
+    {
+        private Transform _bipRoot;
+        private Transform _pelvis;
+        private Transform _spine;
+        private Transform _lThigh;
+        private Transform _lCalf;
+        private Transform _lFoot;
+        private Transform _lToe;
+        private Transform _rThigh;
+        private Transform _rCalf;
+        private Transform _rFoot;
+        private Transform _rToe;
+
+        private bool _hasIdlePose;
+        private float _idleSettleTimer;
+        private float _idlePlantWeight;
+
+        private Vector3 _idleBipLocalPos;
+        private Quaternion _idlePelvisRot;
+        private Quaternion _idleLThighRot;
+        private Quaternion _idleLCalfRot;
+        private Quaternion _idleLFootRot;
+        private Quaternion _idleLToeRot;
+        private Quaternion _idleRThighRot;
+        private Quaternion _idleRCalfRot;
+        private Quaternion _idleRFootRot;
+        private Quaternion _idleRToeRot;
+
+        public Transform LeftFoot => _lFoot;
+        public Transform RightFoot => _rFoot;
+        public bool IsBound => _lThigh != null && _rThigh != null && _lCalf != null && _rCalf != null;
+
+        public void Clear()
+        {
+            _bipRoot = _pelvis = _spine = null;
+            _lThigh = _lCalf = _lFoot = _lToe = null;
+            _rThigh = _rCalf = _rFoot = _rToe = null;
+            _hasIdlePose = false;
+            _idleSettleTimer = 0f;
+            _idlePlantWeight = 0f;
+        }
+
+        public void Bind(Transform visualRoot, Animator anim)
+        {
+            Clear();
+            if (visualRoot == null) return;
+
+            if (anim != null && anim.isHuman)
+            {
+                _pelvis = anim.GetBoneTransform(HumanBodyBones.Hips);
+                _spine  = anim.GetBoneTransform(HumanBodyBones.Spine);
+                _lThigh = anim.GetBoneTransform(HumanBodyBones.LeftUpperLeg);
+                _lCalf  = anim.GetBoneTransform(HumanBodyBones.LeftLowerLeg);
+                _lFoot  = anim.GetBoneTransform(HumanBodyBones.LeftFoot);
+                _lToe   = anim.GetBoneTransform(HumanBodyBones.LeftToes);
+                _rThigh = anim.GetBoneTransform(HumanBodyBones.RightUpperLeg);
+                _rCalf  = anim.GetBoneTransform(HumanBodyBones.RightLowerLeg);
+                _rFoot  = anim.GetBoneTransform(HumanBodyBones.RightFoot);
+                _rToe   = anim.GetBoneTransform(HumanBodyBones.RightToes);
+            }
+
+            var all = visualRoot.GetComponentsInChildren<Transform>(true);
+            int bestBipDepth = int.MaxValue;
+            for (int i = 0; i < all.Length; i++)
+            {
+                Transform t = all[i];
+                string n = t.name;
+
+                // Strictly pick shallowest Root/Bip001 (never the dummy Bip001 nested inside Bip001 Pelvis)
+                if (string.Equals(n, "Bip001", System.StringComparison.OrdinalIgnoreCase))
+                {
+                    bool underPelvis = t.parent != null && t.parent.name.IndexOf("Pelvis", System.StringComparison.OrdinalIgnoreCase) >= 0;
+                    if (!underPelvis)
+                    {
+                        int depth = GetDepth(t, visualRoot);
+                        if (depth < bestBipDepth) { bestBipDepth = depth; _bipRoot = t; }
+                    }
+                }
+                else if (_pelvis == null && string.Equals(n, "Bip001 Pelvis", System.StringComparison.OrdinalIgnoreCase))
+                    _pelvis = t;
+                else if (_spine == null && string.Equals(n, "Bip001 Spine", System.StringComparison.OrdinalIgnoreCase))
+                    _spine = t;
+                else if (_lThigh == null && (string.Equals(n, "Bip001 L Thigh", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("LeftUpperLeg", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _lThigh = t;
+                else if (_lCalf == null && (string.Equals(n, "Bip001 L Calf", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("LeftLowerLeg", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _lCalf = t;
+                else if (_lFoot == null && (string.Equals(n, "Bip001 L Foot", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("LeftFoot", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _lFoot = t;
+                else if (_lToe == null && (string.Equals(n, "Bip001 L Toe0", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("LeftToe", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _lToe = t;
+                else if (_rThigh == null && (string.Equals(n, "Bip001 R Thigh", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("RightUpperLeg", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _rThigh = t;
+                else if (_rCalf == null && (string.Equals(n, "Bip001 R Calf", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("RightLowerLeg", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _rCalf = t;
+                else if (_rFoot == null && (string.Equals(n, "Bip001 R Foot", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("RightFoot", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _rFoot = t;
+                else if (_rToe == null && (string.Equals(n, "Bip001 R Toe0", System.StringComparison.OrdinalIgnoreCase) || n.IndexOf("RightToe", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                    _rToe = t;
+            }
+        }
+
+        private static int GetDepth(Transform t, Transform root)
+        {
+            int d = 0;
+            while (t != null && t != root && d < 32) { t = t.parent; d++; }
+            return d;
+        }
+
+        private void CaptureIdleSnapshot()
+        {
+            if (_bipRoot != null) _idleBipLocalPos = _bipRoot.localPosition;
+            if (_pelvis != null)  _idlePelvisRot   = _pelvis.localRotation;
+            if (_lThigh != null)  _idleLThighRot   = _lThigh.localRotation;
+            if (_lCalf != null)   _idleLCalfRot    = _lCalf.localRotation;
+            if (_lFoot != null)   _idleLFootRot    = _lFoot.localRotation;
+            if (_lToe != null)    _idleLToeRot     = _lToe.localRotation;
+            if (_rThigh != null)  _idleRThighRot   = _rThigh.localRotation;
+            if (_rCalf != null)   _idleRCalfRot    = _rCalf.localRotation;
+            if (_rFoot != null)   _idleRFootRot    = _rFoot.localRotation;
+            if (_rToe != null)    _idleRToeRot     = _rToe.localRotation;
+            _hasIdlePose = true;
+        }
+
+        public void UpdateIdleFootPlant(bool wantPlant, float dt)
+        {
+            if (!IsBound) return;
+
+            if (wantPlant)
+            {
+                _idleSettleTimer += dt;
+                if (!_hasIdlePose && _idleSettleTimer >= 0.05f)
+                    CaptureIdleSnapshot();
+
+                if (_hasIdlePose)
+                    _idlePlantWeight = Mathf.MoveTowards(_idlePlantWeight, 1f, 14f * dt);
+            }
+            else
+            {
+                _idleSettleTimer = 0f;
+                _idlePlantWeight = Mathf.MoveTowards(_idlePlantWeight, 0f, 26f * dt);
+            }
+
+            if (_idlePlantWeight <= 0.001f || !_hasIdlePose) return;
+
+            if (_idlePlantWeight >= 0.999f)
+            {
+                if (_bipRoot != null) _bipRoot.localPosition = _idleBipLocalPos;
+                if (_pelvis != null)  _pelvis.localRotation  = _idlePelvisRot;
+                if (_lThigh != null)  _lThigh.localRotation  = _idleLThighRot;
+                if (_lCalf != null)   _lCalf.localRotation   = _idleLCalfRot;
+                if (_lFoot != null)   _lFoot.localRotation   = _idleLFootRot;
+                if (_lToe != null)    _lToe.localRotation    = _idleLToeRot;
+                if (_rThigh != null)  _rThigh.localRotation  = _idleRThighRot;
+                if (_rCalf != null)   _rCalf.localRotation   = _idleRCalfRot;
+                if (_rFoot != null)   _rFoot.localRotation   = _idleRFootRot;
+                if (_rToe != null)    _rToe.localRotation    = _idleRToeRot;
+            }
+            else
+            {
+                float w = _idlePlantWeight;
+                if (_bipRoot != null) _bipRoot.localPosition = Vector3.Lerp(_bipRoot.localPosition, _idleBipLocalPos, w);
+                if (_pelvis != null)  _pelvis.localRotation  = Quaternion.Slerp(_pelvis.localRotation, _idlePelvisRot, w);
+                if (_lThigh != null)  _lThigh.localRotation  = Quaternion.Slerp(_lThigh.localRotation, _idleLThighRot, w);
+                if (_lCalf != null)   _lCalf.localRotation   = Quaternion.Slerp(_lCalf.localRotation, _idleLCalfRot, w);
+                if (_lFoot != null)   _lFoot.localRotation   = Quaternion.Slerp(_lFoot.localRotation, _idleLFootRot, w);
+                if (_lToe != null)    _lToe.localRotation    = Quaternion.Slerp(_lToe.localRotation, _idleLToeRot, w);
+                if (_rThigh != null)  _rThigh.localRotation  = Quaternion.Slerp(_rThigh.localRotation, _idleRThighRot, w);
+                if (_rCalf != null)   _rCalf.localRotation   = Quaternion.Slerp(_rCalf.localRotation, _idleRCalfRot, w);
+                if (_rFoot != null)   _rFoot.localRotation   = Quaternion.Slerp(_rFoot.localRotation, _idleRFootRot, w);
+                if (_rToe != null)    _rToe.localRotation    = Quaternion.Slerp(_rToe.localRotation, _idleRToeRot, w);
+            }
+        }
+
+        public void ApplyJumpAndLandingPose(Transform characterRoot, float tuckWeight, float landingBend)
+        {
+            if (!IsBound || characterRoot == null) return;
+
+            Vector3 rightAxis = characterRoot.right;
+            rightAxis.y = 0f;
+            if (rightAxis.sqrMagnitude < 0.0001f) rightAxis = Vector3.right;
+            else rightAxis.Normalize();
+
+            if (tuckWeight > 0.001f)
+            {
+                float t = Mathf.Clamp01(tuckWeight);
+
+                // Normalize legs toward the clean standing baseline first so short Jump clips never
+                // double-fold or snap straight in mid-air across any of the 10 hero classes.
+                if (_hasIdlePose)
+                {
+                    if (_lThigh != null) _lThigh.localRotation = Quaternion.Slerp(_lThigh.localRotation, _idleLThighRot, t);
+                    if (_lCalf != null)  _lCalf.localRotation  = Quaternion.Slerp(_lCalf.localRotation, _idleLCalfRot, t);
+                    if (_lFoot != null)  _lFoot.localRotation  = Quaternion.Slerp(_lFoot.localRotation, _idleLFootRot, t);
+                    if (_rThigh != null) _rThigh.localRotation = Quaternion.Slerp(_rThigh.localRotation, _idleRThighRot, t);
+                    if (_rCalf != null)  _rCalf.localRotation  = Quaternion.Slerp(_rCalf.localRotation, _idleRCalfRot, t);
+                    if (_rFoot != null)  _rFoot.localRotation  = Quaternion.Slerp(_rFoot.localRotation, _idleRFootRot, t);
+                }
+
+                // World-space sagittal knee-tuck around character right axis (Unity left-handed):
+                // -Angle lifts thigh forward/up; +Angle folds calf backward under thigh; +Angle points toes down.
+                if (_bipRoot != null)
+                    _bipRoot.position += Vector3.up * (0.09f * t);
+
+                if (_spine != null)
+                    _spine.rotation = Quaternion.AngleAxis(10f * t, rightAxis) * _spine.rotation;
+
+                // Lead (Left) knee tucked high
+                if (_lThigh != null) _lThigh.rotation = Quaternion.AngleAxis(-66f * t, rightAxis) * _lThigh.rotation;
+                if (_lCalf != null)  _lCalf.rotation  = Quaternion.AngleAxis(104f * t, rightAxis) * _lCalf.rotation;
+                if (_lFoot != null)  _lFoot.rotation  = Quaternion.AngleAxis(28f * t, rightAxis) * _lFoot.rotation;
+
+                // Trail (Right) knee athletic staggered tuck
+                if (_rThigh != null) _rThigh.rotation = Quaternion.AngleAxis(-48f * t, rightAxis) * _rThigh.rotation;
+                if (_rCalf != null)  _rCalf.rotation  = Quaternion.AngleAxis(90f * t, rightAxis) * _rCalf.rotation;
+                if (_rFoot != null)  _rFoot.rotation  = Quaternion.AngleAxis(32f * t, rightAxis) * _rFoot.rotation;
+            }
+            else if (landingBend > 0.001f)
+            {
+                float b = Mathf.Sin(Mathf.Clamp01(landingBend) * Mathf.PI * 0.5f);
+                if (_bipRoot != null)
+                    _bipRoot.position -= Vector3.up * (0.065f * b);
+
+                if (_lThigh != null) _lThigh.rotation = Quaternion.AngleAxis(-20f * b, rightAxis) * _lThigh.rotation;
+                if (_lCalf != null)  _lCalf.rotation  = Quaternion.AngleAxis(38f * b, rightAxis) * _lCalf.rotation;
+                if (_lFoot != null)  _lFoot.rotation  = Quaternion.AngleAxis(-16f * b, rightAxis) * _lFoot.rotation;
+
+                if (_rThigh != null) _rThigh.rotation = Quaternion.AngleAxis(-20f * b, rightAxis) * _rThigh.rotation;
+                if (_rCalf != null)  _rCalf.rotation  = Quaternion.AngleAxis(38f * b, rightAxis) * _rCalf.rotation;
+                if (_rFoot != null)  _rFoot.rotation  = Quaternion.AngleAxis(-16f * b, rightAxis) * _rFoot.rotation;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Lightweight post-Animator foot-plant lock for non-gameplay hero preview stages (Main Menu, Lobby, Class Select).
+    /// Keeps preview heroes' feet completely planted during Idle while allowing preview Attack/Skill/Dodge clips to move freely.
+    /// </summary>
+    [DefaultExecutionOrder(45)]
+    public class HeroPreviewFootPlant : MonoBehaviour
+    {
+        private static readonly int HashLocomotion = Animator.StringToHash("Locomotion");
+        private static readonly int HashLobbyShowcase = Animator.StringToHash("LobbyShowcase");
+
+        private Animator _anim;
+        private readonly HeroLowerBodyPoseRig _rig = new HeroLowerBodyPoseRig();
+
+        public void Bind(Animator anim)
+        {
+            _anim = anim;
+            _rig.Bind(transform, anim);
+        }
+
+        private void LateUpdate()
+        {
+            if (_anim == null) _anim = GetComponentInChildren<Animator>();
+            if (_anim == null || !_rig.IsBound) return;
+
+            bool inIdle = !_anim.IsInTransition(0);
+            if (inIdle)
+            {
+                var st = _anim.GetCurrentAnimatorStateInfo(0);
+                inIdle = st.shortNameHash == HashLocomotion || st.shortNameHash == HashLobbyShowcase;
+            }
+            _rig.UpdateIdleFootPlant(inIdle, Time.deltaTime);
         }
     }
 }

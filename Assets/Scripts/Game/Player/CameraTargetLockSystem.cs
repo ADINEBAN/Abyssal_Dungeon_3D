@@ -1,14 +1,15 @@
 using System.Collections.Generic;
 using UnityEngine;
+using UnityEngine.UI;
 
 namespace AbyssGame
 {
     /// <summary>
-    /// AAA Action-RPG Target Lock-On System (Section 3.1):
-    /// - Toggle Lock-On via [Tab] or [Middle Mouse Button (MMB)]
+    /// AAA Action-RPG Target Lock-On System:
+    /// - Toggle Lock-On via [Tab], [Middle Mouse Button (MMB)], or the Ranger Bow Target Lock HUD button
     /// - Switch targets Left/Right in screen space via [~], [Alt+Q / Alt+E], or sharp mouse flick
     /// - Automatically transfers Lock-On to nearest visible enemy on target death
-    /// - Renders a 3D counter-rotating Arcane Reticle & overhead Lock Diamond on the locked target.
+    /// - Renders a crisp glowing crimson 4-arrow screen-space crosshair reticle right over the locked enemy's torso.
     /// </summary>
     public class CameraTargetLockSystem : MonoBehaviour
     {
@@ -19,20 +20,27 @@ namespace AbyssGame
         public float MaxLockDistance = 24f;
         public float BreakLockDistance = 28f;
 
-        private GameObject _reticleRoot;
-        private Transform _groundRing;
-        private Transform _chestDiamond;
-        private MeshRenderer _ringRenderer;
-        private MeshRenderer _diamondRenderer;
+        private GameObject _reticleCanvasGo;
+        private RectTransform _reticleGroup;
+        private Image _mainReticleImg;
+        private float _lockAnimTimer;
         private float _losLostTimer;
         private float _flickCooldown;
         private readonly List<ActorUnit> _candidates = new List<ActorUnit>(32);
+
+        private static Sprite _cachedMainReticleSprite;
+
+        public static bool IsRangedLockClass(ClassDef cls)
+        {
+            return cls != null && (cls.ranged || cls.role == Role.RangedDPS);
+        }
 
         public static CameraTargetLockSystem Ensure(ActorUnit ownerHero)
         {
             if (Instance != null)
             {
                 Instance.OwnerHero = ownerHero;
+                Instance.ApplyClassLockDistances();
                 return Instance;
             }
             var go = new GameObject("CameraTargetLockSystem");
@@ -40,33 +48,52 @@ namespace AbyssGame
                 go.transform.SetParent(ownerHero.transform.parent, false);
             Instance = go.AddComponent<CameraTargetLockSystem>();
             Instance.OwnerHero = ownerHero;
+            Instance.ApplyClassLockDistances();
             Instance.BuildReticleVisuals();
             return Instance;
+        }
+
+        private void ApplyClassLockDistances()
+        {
+            bool isRanged = OwnerHero != null && IsRangedLockClass(OwnerHero.HeroClass);
+            MaxLockDistance = isRanged ? 28f : 22f;
+            BreakLockDistance = isRanged ? 33f : 26f;
         }
 
         private void OnDestroy()
         {
             if (Instance == this) Instance = null;
-            if (_reticleRoot != null) Destroy(_reticleRoot);
+            if (_reticleCanvasGo != null) Destroy(_reticleCanvasGo);
         }
 
         public bool IsLocked => LockedTarget != null && !LockedTarget.IsDead && !LockedTarget.IsDowned;
 
-        public void ToggleLockOn()
+        public bool ToggleLockOn(bool showEmptyFeedback = false)
         {
             if (IsLocked)
             {
                 ClearLock();
                 GameAudio.I.PlaySfx(GameSfx.Click, 0.55f);
-                return;
+                return false;
             }
 
+            ApplyClassLockDistances();
             ActorUnit best = FindBestCandidate();
             if (best != null)
             {
                 SetLockedTarget(best);
-                GameAudio.I.PlaySfx(GameSfx.LockOn, 0.75f);
+                GameAudio.I.PlaySfx(GameSfx.LockOn, 0.80f);
+                return true;
             }
+
+            if (showEmptyFeedback && OwnerHero != null)
+            {
+                CharacterVisualFactory.SpawnFloatingText(
+                    OwnerHero.transform.position + Vector3.up * 2.05f,
+                    "Không có mục tiêu trong tầm",
+                    new Color(0.95f, 0.55f, 0.45f), 0.72f);
+            }
+            return false;
         }
 
         public void CycleTarget(int screenDirection)
@@ -118,7 +145,7 @@ namespace AbyssGame
             if (bestNext != null && bestNext != LockedTarget)
             {
                 SetLockedTarget(bestNext);
-                GameAudio.I.PlaySfx(GameSfx.LockOn, 0.65f);
+                GameAudio.I.PlaySfx(GameSfx.LockOn, 0.68f);
             }
         }
 
@@ -126,24 +153,17 @@ namespace AbyssGame
         {
             LockedTarget = null;
             _losLostTimer = 0f;
-            if (_reticleRoot != null) _reticleRoot.SetActive(false);
+            if (_reticleGroup != null) _reticleGroup.gameObject.SetActive(false);
         }
 
         private void SetLockedTarget(ActorUnit target)
         {
             LockedTarget = target;
             _losLostTimer = 0f;
-            if (_reticleRoot == null) BuildReticleVisuals();
-            _reticleRoot.SetActive(target != null);
-
-            if (target != null)
-            {
-                bool highThreat = target.IsBoss || target.IsMiniBoss || target.IsElite;
-                Color col = highThreat ? new Color(1.0f, 0.32f, 0.24f, 0.90f) : new Color(0.32f, 0.88f, 1.0f, 0.88f);
-                Material mat = CharacterVisualFactory.MakeTransparentMat(col, col * 2.4f);
-                if (_ringRenderer != null) _ringRenderer.sharedMaterial = mat;
-                if (_diamondRenderer != null) _diamondRenderer.sharedMaterial = mat;
-            }
+            _lockAnimTimer = 0f;
+            if (_reticleCanvasGo == null) BuildReticleVisuals();
+            if (_reticleGroup != null)
+                _reticleGroup.gameObject.SetActive(target != null);
         }
 
         private void Update()
@@ -161,7 +181,7 @@ namespace AbyssGame
                 // Auto-switch when locked enemy dies
                 if (LockedTarget.IsDead || LockedTarget.IsDowned)
                 {
-                    ActorUnit next = FindBestCandidate(maxRangeOverride: 16f);
+                    ActorUnit next = FindBestCandidate(maxRangeOverride: MaxLockDistance * 0.85f);
                     if (next != null) SetLockedTarget(next);
                     else ClearLock();
                     return;
@@ -195,34 +215,66 @@ namespace AbyssGame
                     _flickCooldown = 0.35f;
                     CycleTarget(mx > 0f ? 1 : -1);
                 }
-
-                UpdateReticleTransform();
             }
         }
 
-        private void UpdateReticleTransform()
+        private void LateUpdate()
         {
-            if (_reticleRoot == null || LockedTarget == null) return;
-            if (!_reticleRoot.activeSelf) _reticleRoot.SetActive(true);
+            UpdateReticleOverlay();
+        }
 
-            Vector3 p = LockedTarget.transform.position;
-            _reticleRoot.transform.position = p;
-
-            float rad = LockedTarget.Controller != null ? LockedTarget.Controller.radius * 2.5f : 1.35f;
-            float pulse = 1f + Mathf.Sin(Time.time * 6f) * 0.06f;
-
-            if (_groundRing != null)
+        private void UpdateReticleOverlay()
+        {
+            if (_reticleGroup == null) return;
+            if (!IsLocked)
             {
-                _groundRing.localPosition = new Vector3(0f, 0.06f, 0f);
-                _groundRing.localScale = new Vector3(rad * pulse, 0.03f, rad * pulse);
-                _groundRing.Rotate(0f, 85f * Time.deltaTime, 0f, Space.Self);
+                if (_reticleGroup.gameObject.activeSelf)
+                    _reticleGroup.gameObject.SetActive(false);
+                return;
             }
 
-            if (_chestDiamond != null)
+            Camera cam = Camera.main;
+            if (cam == null) return;
+
+            float dt = Time.unscaledDeltaTime > 0.0001f ? Mathf.Min(0.05f, Time.unscaledDeltaTime) : 0.016f;
+            _lockAnimTimer += dt;
+
+            float bodyHeight = LockedTarget.Controller != null ? LockedTarget.Controller.height : 1.9f;
+            Vector3 chestWorld = LockedTarget.transform.position + Vector3.up * (bodyHeight * 0.56f);
+            Vector3 screenPos = cam.WorldToScreenPoint(chestWorld);
+
+            if (screenPos.z <= 0.15f)
             {
-                float h = LockedTarget.Controller != null ? LockedTarget.Controller.height * 0.62f : 1.25f;
-                _chestDiamond.localPosition = new Vector3(0f, h + Mathf.Sin(Time.time * 4.5f) * 0.08f, 0f);
-                _chestDiamond.Rotate(0f, -135f * Time.deltaTime, 0f, Space.World);
+                if (_reticleGroup.gameObject.activeSelf)
+                    _reticleGroup.gameObject.SetActive(false);
+                return;
+            }
+
+            if (!_reticleGroup.gameObject.activeSelf)
+                _reticleGroup.gameObject.SetActive(true);
+
+            _reticleGroup.position = new Vector3(screenPos.x, screenPos.y, 0f);
+
+            // Distance-aware reticle diameter proportional to target height & screen height
+            float screenScale = Screen.height / 1080f;
+            float dist = Mathf.Max(2.5f, screenPos.z);
+            float basePx = Mathf.Clamp((1150f / dist) * (bodyHeight / 1.9f), 84f, 195f) * screenScale;
+
+            // Crisp snap-in lock animation (1.58x -> 1.0x over 0.16s) + subtle breathing pulse
+            float snap = _lockAnimTimer < 0.16f
+                ? Mathf.Lerp(1.58f, 1.0f, 1f - Mathf.Pow(1f - (_lockAnimTimer / 0.16f), 3f))
+                : 1.0f;
+            float pulse = 1f + Mathf.Sin(Time.unscaledTime * 5.2f) * 0.045f;
+            float finalSize = basePx * snap * pulse;
+
+            _reticleGroup.sizeDelta = new Vector2(finalSize, finalSize);
+
+            if (_mainReticleImg != null)
+            {
+                float flash = _lockAnimTimer < 0.15f ? Mathf.Lerp(1.0f, 0.0f, _lockAnimTimer / 0.15f) : 0f;
+                Color lockRed = new Color(1.0f, 0.24f, 0.20f, 0.96f);
+                Color snapWhite = new Color(1.0f, 0.94f, 0.82f, 1.0f);
+                _mainReticleImg.color = Color.Lerp(lockRed, snapWhite, flash);
             }
         }
 
@@ -248,10 +300,10 @@ namespace AbyssGame
                     ? Vector3.Angle(camFwd, (targetCenter - cam.transform.position).normalized)
                     : Vector3.Angle(OwnerHero.transform.forward, (c.transform.position - heroPos).normalized);
 
-                if (angle > 68f) continue;
+                if (angle > 72f) continue;
 
                 float priorityBonus = c.IsBoss ? -8f : (c.IsMiniBoss ? -5f : (c.IsElite ? -2.5f : 0f));
-                float score = dist * 0.65f + angle * 0.32f + priorityBonus;
+                float score = dist * 0.60f + angle * 0.34f + priorityBonus;
                 if (score < bestScore)
                 {
                     bestScore = score;
@@ -295,24 +347,114 @@ namespace AbyssGame
 
         private void BuildReticleVisuals()
         {
-            _reticleRoot = new GameObject("TargetLockReticle3D");
-            DontDestroyOnLoad(_reticleRoot);
+            if (_reticleCanvasGo != null) Destroy(_reticleCanvasGo);
 
-            Color col = new Color(0.32f, 0.88f, 1.0f, 0.88f);
-            Material mat = CharacterVisualFactory.MakeTransparentMat(col, col * 2.4f);
+            _reticleCanvasGo = new GameObject("TargetLockReticleOverlay");
+            DontDestroyOnLoad(_reticleCanvasGo);
 
-            var ringGo = CharacterVisualFactory.Prim(PrimitiveType.Cylinder, "LockGroundRing", _reticleRoot.transform,
-                new Vector3(0f, 0.06f, 0f), new Vector3(1.4f, 0.03f, 1.4f), mat);
-            _groundRing = ringGo.transform;
-            _ringRenderer = ringGo.GetComponent<MeshRenderer>();
+            var canvas = _reticleCanvasGo.AddComponent<Canvas>();
+            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
+            canvas.sortingOrder = 5; // Cleanly above 3D world enemies, below HUD panels/modals
 
-            var diaGo = CharacterVisualFactory.Prim(PrimitiveType.Cube, "LockDiamond", _reticleRoot.transform,
-                new Vector3(0f, 1.4f, 0f), new Vector3(0.28f, 0.28f, 0.28f), mat, Quaternion.Euler(45f, 0f, 45f));
-            _chestDiamond = diaGo.transform;
-            _diamondRenderer = diaGo.GetComponent<MeshRenderer>();
+            var groupGo = new GameObject("ReticleRoot");
+            groupGo.transform.SetParent(_reticleCanvasGo.transform, false);
+            _reticleGroup = groupGo.AddComponent<RectTransform>();
+            _reticleGroup.anchorMin = Vector2.zero;
+            _reticleGroup.anchorMax = Vector2.zero;
+            _reticleGroup.pivot = new Vector2(0.5f, 0.5f);
+            _reticleGroup.sizeDelta = new Vector2(132f, 132f);
 
-            _reticleRoot.SetActive(false);
+            // Crisp 4 inward-pointing triangles reticle (zero circular rings!)
+            var mainGo = new GameObject("FourTriangleCrosshair");
+            mainGo.transform.SetParent(_reticleGroup, false);
+            var mainRt = mainGo.AddComponent<RectTransform>();
+            mainRt.anchorMin = Vector2.zero;
+            mainRt.anchorMax = Vector2.one;
+            mainRt.offsetMin = Vector2.zero;
+            mainRt.offsetMax = Vector2.zero;
+            _mainReticleImg = mainGo.AddComponent<Image>();
+            _mainReticleImg.sprite = GetReticleIconSprite();
+            _mainReticleImg.raycastTarget = false;
+
+            _reticleGroup.gameObject.SetActive(false);
+        }
+
+        /// <summary>
+        /// Procedural 256x256 SDF crisp 4 inward-pointing equilateral triangles reticle (N, S, E, W, zero rings).
+        /// Tintable white core + soft glow edge, shared by both the live on-enemy lock reticle and the Ranged Target Lock HUD button.
+        /// </summary>
+        public static Sprite GetReticleIconSprite()
+        {
+            if (_cachedMainReticleSprite != null) return _cachedMainReticleSprite;
+
+            const int N = 256;
+            var tex = new Texture2D(N, N, TextureFormat.RGBA32, false)
+            {
+                name = "T_TargetLock_FourTriangleReticle",
+                wrapMode = TextureWrapMode.Clamp,
+                filterMode = FilterMode.Bilinear
+            };
+
+            var pixels = new Color32[N * N];
+            float inv = 2f / (N - 1);
+
+            // Canonical inward-pointing triangle on +Y axis: apex pointing down toward center, flat base outward
+            Vector2 pApex = new Vector2(0f, 0.22f);
+            Vector2 pBaseR = new Vector2(0.30f, 0.78f);
+            Vector2 pBaseL = new Vector2(-0.30f, 0.78f);
+
+            for (int py = 0; py < N; py++)
+            {
+                float y = py * inv - 1f;
+                for (int px = 0; px < N; px++)
+                {
+                    float x = px * inv - 1f;
+
+                    float dTop   = SdTriangle(new Vector2(x,  y), pApex, pBaseR, pBaseL);
+                    float dBot   = SdTriangle(new Vector2(x, -y), pApex, pBaseR, pBaseL);
+                    float dRight = SdTriangle(new Vector2(y,  x), pApex, pBaseR, pBaseL);
+                    float dLeft  = SdTriangle(new Vector2(y, -x), pApex, pBaseR, pBaseL);
+
+                    float d = Mathf.Min(Mathf.Min(dTop, dBot), Mathf.Min(dRight, dLeft));
+
+                    // Razor-sharp solid triangle core + tight clean halo for contrast on dark Gothic walls
+                    float core = 1f - SmoothStep(-0.010f, 0.012f, d);
+                    float halo = Mathf.Exp(-Mathf.Max(0f, d) * 20f) * 0.42f;
+                    float alpha = Mathf.Clamp01(core + halo);
+
+                    pixels[py * N + px] = new Color(1f, 1f, 1f, alpha);
+                }
+            }
+
+            tex.SetPixels32(pixels);
+            tex.Apply(false, true);
+            _cachedMainReticleSprite = Sprite.Create(tex, new Rect(0, 0, N, N), new Vector2(0.5f, 0.5f), 100f);
+            return _cachedMainReticleSprite;
+        }
+
+        private static float SdTriangle(Vector2 p, Vector2 p0, Vector2 p1, Vector2 p2)
+        {
+            Vector2 e0 = p1 - p0, e1 = p2 - p1, e2 = p0 - p2;
+            Vector2 v0 = p - p0,  v1 = p - p1,  v2 = p - p2;
+
+            Vector2 pq0 = v0 - e0 * Mathf.Clamp01(Vector2.Dot(v0, e0) / Vector2.Dot(e0, e0));
+            Vector2 pq1 = v1 - e1 * Mathf.Clamp01(Vector2.Dot(v1, e1) / Vector2.Dot(e1, e1));
+            Vector2 pq2 = v2 - e2 * Mathf.Clamp01(Vector2.Dot(v2, e2) / Vector2.Dot(e2, e2));
+
+            float s = Mathf.Sign(e0.x * e2.y - e0.y * e2.x);
+            Vector2 d0 = new Vector2(Vector2.Dot(pq0, pq0), s * (v0.x * e0.y - v0.y * e0.x));
+            Vector2 d1 = new Vector2(Vector2.Dot(pq1, pq1), s * (v1.x * e1.y - v1.y * e1.x));
+            Vector2 d2 = new Vector2(Vector2.Dot(pq2, pq2), s * (v2.x * e2.y - v2.y * e2.x));
+
+            float minDistSq = Mathf.Min(d0.x, Mathf.Min(d1.x, d2.x));
+            float minSign = Mathf.Min(d0.y, Mathf.Min(d1.y, d2.y));
+            return -Mathf.Sqrt(minDistSq) * Mathf.Sign(minSign);
+        }
+
+        private static float SmoothStep(float e0, float e1, float x)
+        {
+            float t = Mathf.Clamp01((x - e0) / Mathf.Max(1e-5f, e1 - e0));
+            return t * t * (3f - 2f * t);
         }
     }
 }
-

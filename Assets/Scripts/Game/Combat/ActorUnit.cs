@@ -72,8 +72,11 @@ namespace AbyssGame
         private float _staminaRegenDelay;
         private float _coyoteTimer;
         private float _jumpCooldown;
+        public const float JumpMaxCd = 0.55f;
         private CharacterMotionPolisher _motionPolisher;
 
+        public float VerticalVelocity => _velocity.y;
+        public float JumpCd => _jumpCooldown;
         public bool IsGroundedUnit => IsDead || Controller == null || !Controller.enabled
             || ((Controller.isGrounded || transform.position.y <= 0.04f) && _velocity.y <= 0.1f);
 
@@ -431,6 +434,41 @@ namespace AbyssGame
             }
         }
 
+        private static Mesh _sharedBarCubeMesh;
+        private static Material _sharedBarBorderMat;
+        private static Material _sharedBarBgMat;
+        private static readonly Dictionary<Color32, Material> _sharedBarFillMats = new Dictionary<Color32, Material>();
+
+        private static GameObject CreateSharedBarQuad(string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat)
+        {
+            if (_sharedBarCubeMesh == null)
+            {
+                var tmp = GameObject.CreatePrimitive(PrimitiveType.Cube);
+                _sharedBarCubeMesh = tmp.GetComponent<MeshFilter>().sharedMesh;
+                Destroy(tmp);
+            }
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.transform.localPosition = localPos;
+            go.transform.localScale = localScale;
+            go.AddComponent<MeshFilter>().sharedMesh = _sharedBarCubeMesh;
+            var mr = go.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = mat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+            return go;
+        }
+
+        private static Material GetSharedBarFillMat(Color col)
+        {
+            Color32 key = col;
+            if (_sharedBarFillMats.TryGetValue(key, out Material cached) && cached != null)
+                return cached;
+            Material m = CharacterVisualFactory.MakeTransparentMat(col, col * 0.28f);
+            _sharedBarFillMats[key] = m;
+            return m;
+        }
+
         private void BuildOverheadBar(Color fillColor, float yOffset)
         {
             var root = new GameObject("OverheadBar");
@@ -442,20 +480,22 @@ namespace AbyssGame
             float barW = isAlly ? 0.62f : (IsBoss ? 1.45f : (IsElite || IsMiniBoss ? 1.12f : 0.88f));
             float barH = isAlly ? 0.052f : (IsBoss ? 0.11f : 0.078f);
 
-            // Antique bronze outer trim + dark obsidian backing
-            var borderMat = CharacterVisualFactory.MakeTransparentMat(new Color(0.55f, 0.42f, 0.22f, 0.78f));
-            CharacterVisualFactory.Prim(PrimitiveType.Cube, "Border", root.transform, new Vector3(0f, 0f, 0.004f), new Vector3(barW + 0.05f, barH + 0.04f, 0.014f), borderMat);
+            // Reuse shared static materials & cube mesh (0 Material allocations & 0 Collider destroys per monster!)
+            if (_sharedBarBorderMat == null)
+                _sharedBarBorderMat = CharacterVisualFactory.MakeTransparentMat(new Color(0.55f, 0.42f, 0.22f, 0.78f));
+            if (_sharedBarBgMat == null)
+                _sharedBarBgMat = CharacterVisualFactory.MakeTransparentMat(new Color(0.06f, 0.05f, 0.07f, 0.88f));
 
-            var bgMat = CharacterVisualFactory.MakeTransparentMat(new Color(0.06f, 0.05f, 0.07f, 0.88f));
-            CharacterVisualFactory.Prim(PrimitiveType.Cube, "Bg", root.transform, Vector3.zero, new Vector3(barW, barH, 0.018f), bgMat);
+            CreateSharedBarQuad("Border", root.transform, new Vector3(0f, 0f, 0.004f), new Vector3(barW + 0.05f, barH + 0.04f, 0.014f), _sharedBarBorderMat);
+            CreateSharedBarQuad("Bg", root.transform, Vector3.zero, new Vector3(barW, barH, 0.018f), _sharedBarBgMat);
 
             Color tonedFill = isAlly ? new Color(0.24f, 0.64f, 0.36f, 0.92f) : fillColor;
-            var fMat = CharacterVisualFactory.MakeTransparentMat(tonedFill, tonedFill * 0.28f);
+            var fMat = GetSharedBarFillMat(tonedFill);
             var fillHolder = new GameObject("FillPivot");
             fillHolder.transform.SetParent(root.transform, false);
             float halfFill = barW * 0.485f;
             fillHolder.transform.localPosition = new Vector3(-halfFill, 0f, -0.01f);
-            CharacterVisualFactory.Prim(PrimitiveType.Cube, "Fill", fillHolder.transform, new Vector3(halfFill, 0f, 0f), new Vector3(halfFill * 2f, barH * 0.78f, 0.022f), fMat);
+            CreateSharedBarQuad("Fill", fillHolder.transform, new Vector3(halfFill, 0f, 0f), new Vector3(halfFill * 2f, barH * 0.78f, 0.022f), fMat);
             _hpBarFill = fillHolder.transform;
 
             var lblObj = new GameObject("Name");
@@ -697,8 +737,8 @@ namespace AbyssGame
             if (_hitboxSweep != null) _hitboxSweep.CancelAllSweeps();
 
             GameAudio.I.PlaySfx(GameSfx.GuardBreak, 0.9f);
-            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 1.1f, new Color(1f, 0.85f, 0.25f), IsBoss ? 3.2f : 2.0f, 0.42f);
-            CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.35f, "PHÁ GIÁP! (STAGGER)", new Color(1f, 0.85f, 0.22f), 1.25f);
+            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 1.05f, new Color(1f, 0.85f, 0.25f), IsBoss ? 1.8f : 1.15f, 0.30f);
+            CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.15f, "PHÁ GIÁP!", new Color(1f, 0.86f, 0.24f), 0.85f);
 
             if (attacker != null && attacker.IsLocalPlayer)
             {
@@ -830,15 +870,17 @@ namespace AbyssGame
         {
             if (!CanAct() || _jumpCooldown > 0f) return false;
             if (!IsGroundedUnit && _coyoteTimer <= 0f) return false;
-            if (IsLocalPlayer && Stamina < 10f) return false;
+            if (IsLocalPlayer && Stamina < 8f) return false;
 
-            if (IsLocalPlayer) ConsumeStamina(10f);
-            _jumpCooldown = 0.50f;
+            if (IsLocalPlayer) ConsumeStamina(8f);
+            _jumpCooldown = JumpMaxCd;
             _coyoteTimer = 0f;
-            _velocity.y = 7.4f;
+            _velocity.y = 7.9f;
 
-            GameAudio.I.PlaySfx(GameSfx.Jump, 0.65f);
+            GameAudio.I.PlaySfx(GameSfx.Jump, 0.72f);
             if (_motionPolisher != null) _motionPolisher.NotifyJumpTakeoff();
+            if (Team == Team.Hero)
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.Jump, -1, transform.forward, transform.position);
             return true;
         }
 
@@ -858,22 +900,23 @@ namespace AbyssGame
             if (IsLocalPlayer && OrbitCamera3D.Instance != null)
                 OrbitCamera3D.Instance.PunchFov(3.2f, 0.24f);
             StartCoroutine(DodgeCoroutine(dir, 5.8f, 0.26f));
+            if (Team == Team.Hero)
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.Dodge, -1, dir, transform.position);
             return true;
         }
 
         private IEnumerator DodgeCoroutine(Vector3 dir, float dist, float dur)
         {
             IsInvincible = true;
-            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.8f, new Color(0.6f, 0.85f, 1f), 1.1f, 0.25f);
             float t = 0f;
             float spd = dist / dur;
-            int ghostsSpawned = 0;
+            int puffsSpawned = 0;
             while (t < dur)
             {
-                if (_motionPolisher != null && ghostsSpawned < 3 && t >= ghostsSpawned * 0.075f)
+                if (_motionPolisher != null && puffsSpawned < 4 && t >= puffsSpawned * 0.062f)
                 {
                     _motionPolisher.SpawnDodgeGhost();
-                    ghostsSpawned++;
+                    puffsSpawned++;
                 }
                 // Feed into unified _pendingPlanarMove instead of calling Controller.Move twice per frame!
                 if (Controller != null && Controller.enabled)
@@ -1033,8 +1076,8 @@ namespace AbyssGame
                     GameAudio.I.PlaySfxVaried(isFinisher ? GameSfx.ComboFinisher : GameSfx.Attack, 0.48f, 0.05f, pitch);
                 }
 
-                float reach = AttackRange + (isFinisher ? 1.05f : 0.65f);
-                float arc = isFinisher ? 170f : 132f;
+                float reach = AttackRange + (isFinisher ? 0.50f : 0.25f);
+                float arc = isFinisher ? 155f : 126f;
                 float tilt = step == 0 ? -20f : (step == 1 ? 24f : 0f);
                 bool reverseSlash = (step == 1);
 
@@ -1053,17 +1096,20 @@ namespace AbyssGame
                             AbyssalDungeon.VFX.GnGSkillVfxDispatcher.EnsureInstance()?.PlayComboOrHeavy(
                                 HeroClass.id, step, false, transform.position, transform.rotation, accent, IsLocalPlayer);
                         }
-                        Color core = isFinisher ? Color.Lerp(accent, new Color(1f, 0.95f, 0.6f), 0.55f) : Color.Lerp(accent, Color.white, 0.45f);
+                        Color core = isFinisher ? Color.Lerp(accent, new Color(1f, 0.95f, 0.65f), 0.40f) : Color.Lerp(accent, Color.white, 0.30f);
+                        float wpnWidth = GetWeaponSlashWidth(HeroClass != null ? HeroClass.id : -1, isHeavy: false, isFinisher: isFinisher);
+                        float wpnArc = GetWeaponSlashArc(HeroClass != null ? HeroClass.id : -1, arc);
+                        float slashScale = IsLocalPlayer ? 1.0f : 0.72f;
                         CombatFeelManager.I.SpawnSlashArc(
-                            transform.position + Vector3.up * 1.08f + transform.forward * 0.25f,
+                            transform.position + Vector3.up * 1.04f + transform.forward * 0.12f,
                             transform.rotation,
-                            Mathf.Clamp(reach * 0.78f, 1.35f, 3.4f),
-                            arc,
+                            Mathf.Clamp(reach * 0.56f, 1.05f, 2.05f) * slashScale,
+                            wpnArc,
                             tilt,
                             core,
                             accent,
-                            isFinisher ? 0.26f : 0.19f,
-                            isFinisher ? 0.88f : 0.62f,
+                            isFinisher ? 0.20f : 0.15f,
+                            wpnWidth * slashScale,
                             reverseSlash);
                     },
                     onHitVictim: (victim, contactPt) =>
@@ -1071,6 +1117,10 @@ namespace AbyssGame
                         DealDamageTo(victim, rawAtk, StatusType.None, 0f, 0f, bonusCrit, poiseDmg, kbForce, contactPt, isFinisher);
                     });
             }
+            if (Team == Team.Hero)
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.BasicAttack, -1, aimDir, aimPoint);
+            else if (Team == Team.Monster)
+                CoopDungeonSync.Instance?.HostBroadcastMonsterAttack(this, aimDir, aimPoint);
             return true;
         }
 
@@ -1121,14 +1171,14 @@ namespace AbyssGame
             }
             else
             {
-                _lungeVel = aimDir * 8.6f;
-                float reach = AttackRange + 1.35f;
+                _lungeVel = aimDir * 7.2f;
+                float reach = AttackRange + 0.65f;
                 var sweep = _hitboxSweep != null ? _hitboxSweep : WeaponHitboxSweep3D.EnsureOn(this);
                 sweep.BeginSweep(
                     windupDelay: heavyWindup,
                     activeDuration: heavyActive,
                     reachRadius: reach,
-                    arcDegrees: 150f,
+                    arcDegrees: 145f,
                     onWindupComplete: () =>
                     {
                         if (this == null || IsDead) return;
@@ -1138,28 +1188,38 @@ namespace AbyssGame
                             AbyssalDungeon.VFX.GnGSkillVfxDispatcher.EnsureInstance()?.PlayComboOrHeavy(
                                 HeroClass.id, 2, true, transform.position, transform.rotation, accent, IsLocalPlayer);
                         }
-                        // Vertical overhead smash arc + ground shockwave synced to weapon impact frame!
+                        // Clean weapon-authentic overhead / heavy swing arc (no blinding sphere burst on swords!)
+                        float hWidth = GetWeaponSlashWidth(HeroClass != null ? HeroClass.id : -1, isHeavy: true, isFinisher: true);
+                        float hArc = GetWeaponSlashArc(HeroClass != null ? HeroClass.id : -1, 140f);
+                        float hScale = IsLocalPlayer ? 1.0f : 0.72f;
                         CombatFeelManager.I.SpawnSlashArc(
-                            transform.position + Vector3.up * 1.25f + transform.forward * 0.4f,
+                            transform.position + Vector3.up * 1.14f + transform.forward * 0.18f,
                             transform.rotation,
-                            Mathf.Clamp(reach * 0.85f, 1.8f, 3.8f),
-                            155f,
-                            78f,
+                            Mathf.Clamp(reach * 0.60f, 1.20f, 2.20f) * hScale,
+                            hArc,
+                            76f,
                             goldCore,
                             accent,
-                            0.30f,
-                            0.98f,
+                            0.24f,
+                            hWidth * hScale,
                             false);
-                        Vector3 smashPt = WeaponRig != null ? WeaponRig.GetImpactWorldPos(transform.position + transform.forward * (reach * 0.55f) + Vector3.up * 0.15f) : (transform.position + transform.forward * (reach * 0.55f) + Vector3.up * 0.15f);
-                        CharacterVisualFactory.SpawnBurst(new Vector3(smashPt.x, transform.position.y + 0.15f, smashPt.z), accent, 1.45f, 0.30f);
+                        // Compact ground shock glint ONLY for heavy blunt weapons (Guardian Mace / Cleric Hammer / Berserker Greatsword)
+                        int cid = HeroClass != null ? HeroClass.id : -1;
+                        if (IsLocalPlayer && (cid == 1 || cid == 2 || cid == 9))
+                        {
+                            Vector3 smashPt = WeaponRig != null ? WeaponRig.GetImpactWorldPos(transform.position + transform.forward * (reach * 0.44f) + Vector3.up * 0.12f) : (transform.position + transform.forward * (reach * 0.44f) + Vector3.up * 0.12f);
+                            CharacterVisualFactory.SpawnBurst(new Vector3(smashPt.x, transform.position.y + 0.12f, smashPt.z), accent, 0.85f, 0.22f);
+                        }
                         if (IsLocalPlayer && OrbitCamera3D.Instance != null)
-                            OrbitCamera3D.Instance.Shake(0.18f, 0.18f);
+                            OrbitCamera3D.Instance.Shake(0.14f, 0.15f);
                     },
                     onHitVictim: (victim, contactPt) =>
                     {
                         DealDamageTo(victim, rawHeavy, StatusType.None, 0f, 0f, 0.15f, heavyPoise, heavyKb, contactPt, true);
                     });
             }
+            if (Team == Team.Hero)
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.HeavyAttack, -1, aimDir, aimPoint);
             return true;
         }
 
@@ -1174,7 +1234,6 @@ namespace AbyssGame
                     HeroClass.id, 2, true, transform.position, transform.rotation, accent, IsLocalPlayer);
             }
             Vector3 muzzle = GetWeaponProjectileOrigin(aimDir);
-            CharacterVisualFactory.SpawnBurst(muzzle, accent, 0.95f, 0.22f);
             SkillProjectile.Spawn(this, muzzle, aimDir,
                 27f, AttackRange + 6f, rawHeavy * 0.95f, true, StatusType.Slow, 1.8f, 0f, 2.2f, accent, poiseDmg * 0.85f, kb * 0.75f, 0.15f);
         }
@@ -1197,6 +1256,9 @@ namespace AbyssGame
             dir.Normalize();
             transform.rotation = Quaternion.LookRotation(dir);
 
+            if (Team == Team.Hero)
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.Skill, slot, dir, aimPoint);
+
             if (_motionPolisher != null) _motionPolisher.TriggerSkillAction(slot, sk.useCastAnim);
             else if (Anim != null) Anim.SetTrigger(sk.useCastAnim ? HashCast : HashAttack);
             _swingAnimTimer = 0.3f;
@@ -1213,8 +1275,12 @@ namespace AbyssGame
             float effRadius = sk.radius * areaMult;
             float effRange = sk.range * areaMult;
 
+            Vector3 vfxAim = (sk.kind == SkillKind.GroundAoE || sk.kind == SkillKind.Trap)
+                ? ClampRange(transform.position, aimPoint, effRange)
+                : aimPoint;
+
             AbyssalDungeon.VFX.GnGSkillVfxDispatcher.EnsureInstance()?.PlayClassSkill(
-                HeroClass.id, slot, sk.kind, transform.position, aimPoint, transform.rotation, fxCol, effRadius, IsLocalPlayer);
+                HeroClass.id, slot, sk.kind, transform.position, vfxAim, transform.rotation, fxCol, effRadius, IsLocalPlayer);
 
             PulseWeaponTrails(0.36f, fxCol);
             GameAudio.I.PlayWeaponSkill(HeroClass.id, sk, slot, IsLocalPlayer ? 0.90f : 0.24f);
@@ -1267,7 +1333,6 @@ namespace AbyssGame
                 case SkillKind.HealAll:
                     GameAudio.I.PlaySfx(GameSfx.Heal, 0.85f);
                     HealAlliesAround(transform.position, effRadius, rawPow * (1f + HealBonus), sk.status, sk.statusDur);
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.5f, fxCol, 3.2f, 0.5f);
                     break;
 
                 case SkillKind.HealTarget:
@@ -1277,14 +1342,13 @@ namespace AbyssGame
                     {
                         weakest.ReceiveHeal(rawPow * (1f + HealBonus), this);
                         if (sk.status != StatusType.None) weakest.ApplyStatus(sk.status, sk.statusDur, 0f, this);
-                        CharacterVisualFactory.SpawnBurst(weakest.transform.position + Vector3.up, fxCol, 1.8f, 0.4f);
+                        CharacterVisualFactory.SpawnBurst(weakest.transform.position + Vector3.up, fxCol, 1.1f, 0.30f);
                     }
                     break;
 
                 case SkillKind.ShieldSelf:
                     GameAudio.I.PlaySfx(GameSfx.Shield, 0.8f);
                     AddShield(MaxHp * sk.power * rankPow * (1f + HealBonus));
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, fxCol, 1.8f, 0.4f);
                     break;
 
                 case SkillKind.ShieldAll:
@@ -1292,13 +1356,11 @@ namespace AbyssGame
                     foreach (var u in AllUnits)
                         if (u.Team == Team && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                             u.AddShield(u.MaxHp * sk.power * rankPow * (1f + HealBonus));
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.5f, fxCol, 3.5f, 0.5f);
                     break;
 
                 case SkillKind.BuffSelf:
                     GameAudio.I.PlaySfx(GameSfx.Shield, 0.8f);
                     ApplyStatus(sk.status, sk.statusDur, 0f, this);
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, fxCol, 1.8f, 0.4f);
                     break;
 
                 case SkillKind.BuffAll:
@@ -1306,7 +1368,6 @@ namespace AbyssGame
                     foreach (var u in AllUnits)
                         if (u.Team == Team && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                             u.ApplyStatus(sk.status, sk.statusDur, 0f, this);
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.5f, fxCol, 3.2f, 0.45f);
                     break;
 
                 case SkillKind.Taunt:
@@ -1315,7 +1376,6 @@ namespace AbyssGame
                     foreach (var u in AllUnits)
                         if (u.Team != Team && !u.IsDead && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                             u.ApplyStatus(StatusType.Taunted, sk.statusDur, 0f, this);
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.5f, fxCol, effRadius * 0.6f, 0.45f);
                     break;
 
                 case SkillKind.Summon:
@@ -1363,7 +1423,6 @@ namespace AbyssGame
                             u.AddShield(u.MaxHp * sk.power * rankPow * (1f + HealBonus));
                         }
                     }
-                    CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.6f, fxCol, 3.2f, 0.45f);
                     break;
             }
 
@@ -1397,6 +1456,9 @@ namespace AbyssGame
         {
             float rad = effRadius > 0f ? effRadius : sk.radius;
             Color fxCol = overrideCol != default ? overrideCol : sk.color;
+            int cid = HeroClass != null ? HeroClass.id : -1;
+            float slashScale = IsLocalPlayer ? 1.0f : 0.72f;
+            float wpnWidth = GetWeaponSlashWidth(cid, isHeavy: true, isFinisher: true) * slashScale;
             for (int i = 0; i < hits; i++)
             {
                 if (IsDead || IsDowned) yield break;
@@ -1406,21 +1468,21 @@ namespace AbyssGame
                     CombatFeelManager.I.SpawnWhirlwindSlash(
                         transform.position + Vector3.up * 0.45f,
                         transform.rotation,
-                        Mathf.Clamp(rad * 0.85f, 1.6f, 4.2f),
+                        Mathf.Clamp(rad * 0.64f, 1.30f, 2.65f) * slashScale,
                         fxCol);
                 }
                 else
                 {
                     CombatFeelManager.I.SpawnSlashArc(
-                        transform.position + Vector3.up * 1.1f + transform.forward * 0.25f,
+                        transform.position + Vector3.up * 1.04f + transform.forward * 0.14f,
                         transform.rotation,
-                        Mathf.Clamp(rad * 0.85f, 1.5f, 4.2f),
-                        Mathf.Clamp(sk.arc, 90f, 340f),
+                        Mathf.Clamp(rad * 0.60f, 1.15f, 2.35f) * slashScale,
+                        Mathf.Clamp(sk.arc, 80f, 185f),
                         (i % 2 == 0) ? -16f : 18f,
-                        Color.Lerp(fxCol, Color.white, 0.45f),
+                        Color.Lerp(fxCol, Color.white, 0.32f),
                         fxCol,
-                        0.22f,
-                        0.78f,
+                        0.19f,
+                        wpnWidth,
                         i % 2 == 1);
                 }
                 DealConeDamage(rawPow, rad, sk.arc, sk.status, sk.statusDur, EffectiveAttack() * sk.statusPower, fxCol);
@@ -1476,9 +1538,37 @@ namespace AbyssGame
             CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, col, hitRadius, 0.35f);
         }
 
+        private static float GetWeaponSlashWidth(int classId, bool isHeavy, bool isFinisher)
+        {
+            switch (classId)
+            {
+                case 0: return isHeavy ? 0.58f : (isFinisher ? 0.52f : 0.40f); // Knight Longsword: crisp steel ribbon
+                case 1: return isHeavy ? 0.62f : (isFinisher ? 0.54f : 0.44f); // Guardian Mace: solid blunt arc
+                case 2: return isHeavy ? 0.80f : (isFinisher ? 0.72f : 0.58f); // Berserker Greatsword: bold heavy cleave
+                case 3: return isHeavy ? 0.44f : (isFinisher ? 0.40f : 0.30f); // Assassin Dual Daggers: razor thin
+                case 6: return isHeavy ? 0.58f : (isFinisher ? 0.50f : 0.40f); // Warlock Dark Sword: sleek shadow crescent
+                case 7: return isHeavy ? 0.46f : (isFinisher ? 0.42f : 0.34f); // Monk Gauntlets: tight fist arc
+                case 9: return isHeavy ? 0.60f : (isFinisher ? 0.52f : 0.42f); // Cleric Holy Hammer: compact holy swing
+                default: return isHeavy ? 0.62f : (isFinisher ? 0.52f : 0.42f);
+            }
+        }
+
+        private static float GetWeaponSlashArc(int classId, float fallbackArc)
+        {
+            switch (classId)
+            {
+                case 3: return Mathf.Min(fallbackArc, 112f); // Assassin Daggers: sharp tight cut
+                case 7: return Mathf.Min(fallbackArc, 98f);  // Monk Fists: focused strike arc
+                case 1:
+                case 9: return Mathf.Min(fallbackArc, 118f); // Mace / Warhammer: compact smash arc
+                case 2: return Mathf.Min(fallbackArc, 162f); // Greatsword: wide cleave
+                default: return Mathf.Min(fallbackArc, 134f); // Longsword / Dark Sword
+            }
+        }
+
         public void DealConeDamage(float rawDamage, float radius, float arcDeg, StatusType status, float statusDur, float statusPow, Color fxCol)
         {
-            CharacterVisualFactory.SpawnBurst(transform.position + transform.forward * (radius * 0.5f) + Vector3.up * 0.9f, fxCol, radius * 0.6f, 0.28f);
+            // Clean weapon melee cone: swing arc is already rendered by MultiArcRoutine (no blinding orb burst!)
             float cosHalf = Mathf.Cos(arcDeg * 0.5f * Mathf.Deg2Rad);
             for (int i = AllUnits.Count - 1; i >= 0; i--)
             {
@@ -1499,7 +1589,7 @@ namespace AbyssGame
 
         public void DealCircleDamage(Vector3 center, float radius, float rawDamage, StatusType status, float statusDur, float statusPow, Color fxCol)
         {
-            CharacterVisualFactory.SpawnBurst(center + Vector3.up * 0.5f, fxCol, radius, 0.45f);
+            CharacterVisualFactory.SpawnBurst(center + Vector3.up * 0.35f, fxCol, Mathf.Clamp(radius * 0.52f, 0.9f, 2.2f), 0.30f);
             for (int i = AllUnits.Count - 1; i >= 0; i--)
             {
                 var u = AllUnits[i];
@@ -1678,7 +1768,11 @@ namespace AbyssGame
                     0.95f);
             }
 
-            Hp = Mathf.Max(0f, Hp - finalDmg);
+            // On Co-op Clients, Host owns authoritative Monster & remote Hero HP/deaths;
+            // Clients still display crisp hit popups/flashes/SFX locally without desyncing HP.
+            bool clientVisualOnly = CoopDungeonSync.IsClient && (Team == Team.Monster || !IsLocalPlayer);
+            if (!clientVisualOnly)
+                Hp = Mathf.Max(0f, Hp - finalDmg);
 
             // Lifesteal for attacker
             if (attacker != null && !attacker.IsDead && !attacker.IsDowned)
@@ -1708,8 +1802,11 @@ namespace AbyssGame
             }
 
             Color popCol = Team == Team.Hero ? new Color(1f, 0.35f, 0.35f) : (crit ? new Color(1f, 0.86f, 0.18f) : (emphaticPopup ? new Color(1f, 0.72f, 0.32f) : Color.white));
-            float popScale = crit ? 1.32f : (emphaticPopup ? 1.14f : 0.95f);
-            CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 1.8f, (crit || emphaticPopup) ? $"{finalDmg:0}!" : $"{finalDmg:0}", popCol, popScale);
+            bool fromPlayer = (attacker != null && attacker.IsLocalPlayer) || IsLocalPlayer;
+            float popScale = fromPlayer
+                ? (crit ? 0.92f : (emphaticPopup ? 0.82f : 0.72f))
+                : (crit ? 0.70f : 0.58f);
+            CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 1.75f, (crit || emphaticPopup) ? $"{finalDmg:0}!" : $"{finalDmg:0}", popCol, popScale);
             GameAudio.I.PlaySfxVaried(crit ? GameSfx.CritHit : GameSfx.Hit, 0.46f, 0.07f);
 
             bool heavyHit = crit || emphaticPopup || finalDmg >= MaxHp * 0.12f;
@@ -1730,7 +1827,7 @@ namespace AbyssGame
 
             OnDamaged?.Invoke(this, attacker, finalDmg, crit);
 
-            if (Hp <= 0f)
+            if (!clientVisualOnly && Hp <= 0f)
             {
                 HandleZeroHp();
             }
@@ -1739,11 +1836,13 @@ namespace AbyssGame
         private void ReceiveTrueDot(float amount, ActorUnit source, Color col)
         {
             if (IsDead || IsDowned) return;
-            Hp = Mathf.Max(0f, Hp - amount);
+            bool clientVisualOnly = CoopDungeonSync.IsClient && (Team == Team.Monster || !IsLocalPlayer);
+            if (!clientVisualOnly)
+                Hp = Mathf.Max(0f, Hp - amount);
             if (AbyssDirectorAI.Instance != null && Team == Team.Monster)
                 AbyssDirectorAI.Instance.RecordDamageDealt(amount);
             CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 1.7f, $"{amount:0}", col, 0.8f);
-            if (Hp <= 0f) HandleZeroHp();
+            if (!clientVisualOnly && Hp <= 0f) HandleZeroHp();
         }
 
         public void ReceiveHeal(float amount, ActorUnit healer, bool popup = true)
@@ -1805,6 +1904,25 @@ namespace AbyssGame
                 }
             }
             ForceKill();
+        }
+
+        public void ForceNetworkDeath()
+        {
+            if (IsDead) return;
+            IsDead = true;
+            IsDowned = false;
+            IsSprinting = false;
+            Hp = 0f;
+            if (Controller != null) Controller.enabled = false;
+            if (_motionPolisher != null) _motionPolisher.SetDeadBool(true);
+            else if (Anim != null) Anim.SetBool(HashDead, true);
+            if (_hpBarRoot != null) _hpBarRoot.gameObject.SetActive(false);
+            if (Team == Team.Monster || IsSummon)
+            {
+                var proc = GetComponentInChildren<EnemyProceduralAnimator>();
+                if (proc != null) proc.TriggerDeathCollapse();
+                Destroy(gameObject, Anim != null ? 1.8f : 1.05f);
+            }
         }
 
         public void ForceKill()
@@ -1891,6 +2009,7 @@ namespace AbyssGame
         private float _poiseDmg, _kbForce, _bonusCrit;
         private bool _pierce;
         private bool _isArrow;
+        private ActorUnit _homingTarget;
         private StatusType _status;
         private Color _color;
         private TrailRenderer _trail;
@@ -1913,15 +2032,19 @@ namespace AbyssGame
                 (owner.MonsterDef != null && owner.MonsterDef.weapon == WeaponKind.Bow));
             bool empowered = pierce || aoeRadius > 1.2f || bonusCrit > 0.05f;
 
-            // Spawn muzzle rune/bow release burst from pooled VFXManager
-            AbyssalDungeon.VFX.VFXManager.EnsureInstance()?.SpawnVFX(
-                AbyssalDungeon.VFX.VFXType.Wpn_MuzzleCastBurst,
-                startPos,
-                go.transform.rotation,
-                0.30f,
-                color,
-                null,
-                empowered ? 0.95f : 0.72f);
+            // Subtle cast glint ONLY on local player / empowered magic bolts (never muzzle explosions on arrows!)
+            bool isLocal = owner != null && owner.IsLocalPlayer;
+            if (!isArrow && (isLocal || empowered))
+            {
+                AbyssalDungeon.VFX.VFXManager.EnsureInstance()?.SpawnVFX(
+                    AbyssalDungeon.VFX.VFXType.Wpn_MuzzleCastBurst,
+                    startPos,
+                    go.transform.rotation,
+                    0.22f,
+                    color,
+                    null,
+                    empowered ? 0.56f : 0.42f);
+            }
 
             TrailRenderer tr = AbyssalDungeon.VFX.WeaponVfxFactory.BuildProjectile3DVisual(
                 go, isArrow, color, empowered, out Material tMat);
@@ -1934,9 +2057,9 @@ namespace AbyssGame
                 {
                     var arrowMesh = Instantiate(arrowMeshPrefab, go.transform, false);
                     arrowMesh.name = "GothicArrowMesh";
-                    arrowMesh.transform.localPosition = new Vector3(0f, 0f, -0.42f);
+                    arrowMesh.transform.localPosition = new Vector3(0f, 0f, -0.32f);
                     arrowMesh.transform.localRotation = Quaternion.identity;
-                    arrowMesh.transform.localScale = Vector3.one * (empowered ? 1.25f : 1.05f);
+                    arrowMesh.transform.localScale = Vector3.one * (empowered ? 0.96f : 0.84f);
                 }
             }
             AbyssalDungeon.VFX.GnGSkillVfxDispatcher.EnsureInstance()?.AttachProjectileCore(
@@ -1961,6 +2084,19 @@ namespace AbyssGame
             p._bonusCrit = bonusCrit;
             p._trail = tr;
             p._trailMat = tMat;
+
+            // Ranged Target Lock tracking: projectiles aimed at the locked target gently curve into moving enemies
+            if (owner != null && owner.IsLocalPlayer && CameraTargetLockSystem.IsRangedLockClass(owner.HeroClass))
+            {
+                var lockSys = CameraTargetLockSystem.Instance;
+                if (lockSys != null && lockSys.IsLocked && lockSys.LockedTarget != null)
+                {
+                    Vector3 toLocked = lockSys.LockedTarget.transform.position - startPos;
+                    toLocked.y = 0f;
+                    if (toLocked.sqrMagnitude > 0.25f && Vector3.Angle(dir, toLocked.normalized) <= 14f)
+                        p._homingTarget = lockSys.LockedTarget;
+                }
+            }
         }
 
         private void TerminateCleanly()
@@ -1985,14 +2121,16 @@ namespace AbyssGame
 
         private void SpawnImpactBurst(Vector3 pos)
         {
+            bool isLocal = _owner != null && _owner.IsLocalPlayer;
+            float baseScale = _aoeRadius > 1.0f ? 0.78f : (_isArrow ? 0.48f : 0.58f);
             AbyssalDungeon.VFX.VFXManager.EnsureInstance()?.SpawnVFX(
                 _isArrow ? AbyssalDungeon.VFX.VFXType.Wpn_ArrowImpact : AbyssalDungeon.VFX.VFXType.Wpn_SpellImpact,
                 pos,
                 Quaternion.LookRotation(-_dir),
-                0.40f,
+                0.30f,
                 _color,
                 null,
-                _aoeRadius > 1.0f ? 1.25f : 0.92f);
+                baseScale * (isLocal ? 1.0f : 0.65f));
         }
 
         private void OnDestroy()
@@ -2027,7 +2165,19 @@ namespace AbyssGame
 
         private void Update()
         {
-            float step = _speed * Time.deltaTime;
+            float dt = Time.deltaTime;
+            if (_homingTarget != null && !_homingTarget.IsDead && !_homingTarget.IsDowned && !_hit.Contains(_homingTarget))
+            {
+                float h = _homingTarget.Controller != null ? _homingTarget.Controller.height * 0.56f : 1.05f;
+                Vector3 toTarget = (_homingTarget.transform.position + Vector3.up * h) - transform.position;
+                if (toTarget.sqrMagnitude > 0.04f)
+                {
+                    _dir = Vector3.RotateTowards(_dir, toTarget.normalized, 9.5f * dt, 0f).normalized;
+                    transform.rotation = Quaternion.LookRotation(_dir);
+                }
+            }
+
+            float step = _speed * dt;
             // Wall check (ignores caster & allied CharacterControllers on Layer 0 so ranged projectiles never self-detonate!)
             if (HitSolidEnvironmentWall(transform.position, _dir, step, out Vector3 wallHitPt))
             {

@@ -61,12 +61,10 @@ namespace AbyssGame
         {
             BiomeAtmosphereData bData = BiomeAtmosphereLibrary.Get(biome);
             Material wallMat = bData.preferMossyStone
-                ? PbrMaterialLibrary.MossyRuins(bData.wallStoneTint)
-                : PbrMaterialLibrary.GothicStone(bData.wallStoneTint);
-            Material floorMat = bData.preferMossyStone
-                ? PbrMaterialLibrary.MossyRuins(bData.floorStoneTint)
-                : PbrMaterialLibrary.CathedralFloor(bData.floorStoneTint);
-            Material pillarMat = PbrMaterialLibrary.GothicStone(bData.wallStoneTint * 0.94f);
+                ? PbrMaterialLibrary.MossyGothicBrick(bData.wallStoneTint)
+                : PbrMaterialLibrary.GothicBrickWall(bData.wallStoneTint);
+            Material floorMat = PbrMaterialLibrary.GothicBrickFloor(bData.floorStoneTint);
+            Material pillarMat = PbrMaterialLibrary.GothicCutStone(bData.wallStoneTint * 0.96f);
 
             // Ensure generous Gothic cathedral height so overhead ribbed arches NEVER block OrbitCamera3D!
             float effWallH = Mathf.Max(6.4f, wallHeight);
@@ -122,6 +120,16 @@ namespace AbyssGame
             // South Wall (-Z, faces +Z) & North Wall (+Z, faces -Z)
             BuildEndWallWithOptionalGate(wallGroup, center.x, southZ, width, effWallH, doorwayWidth, openSouthDoor, 0f, wallMat, pillarMat);
             BuildEndWallWithOptionalGate(wallGroup, center.x, northZ, width, effWallH, doorwayWidth, openNorthDoor, 180f, wallMat, pillarMat);
+
+            // Ornamental wrought-iron Gothic wall sconces flanking the Northern brick archway (0 extra realtime lights)
+            if (openNorthDoor && width >= doorwayWidth + 4.2f)
+            {
+                float sOff = doorwayWidth * 0.5f + 1.45f;
+                SpawnWallTorch(root, new Vector3(center.x - sOff, 2.70f, northZ - 0.14f), Quaternion.Euler(0f, 180f, 0f),
+                    bData.torchLightColor, bData.torchCoreColor, withPointLight: false);
+                SpawnWallTorch(root, new Vector3(center.x + sOff, 2.70f, northZ - 0.14f), Quaternion.Euler(0f, 180f, 0f),
+                    bData.torchLightColor, bData.torchCoreColor, withPointLight: false);
+            }
 
             // 4. Interior Gothic Cathedral Colonnade + HIGH Ribbed Ogive Vault Arches + Warm/Cool Lighting
             var colonnade = new GameObject("GothicColonnade").transform;
@@ -188,20 +196,20 @@ namespace AbyssGame
                         Vector3.one * 0.92f, PbrMaterialLibrary.WroughtIron(), addBoxCollider: false, castShadows: false);
                 }
 
-                // Recessed Glowing Wall Rune Tablets mounted cleanly on perimeter side walls
+                // Recessed Glowing Wall Rune Tablets mounted cleanly at eye-level inside perimeter Gothic brick arches
                 if (b > 0 && b < bays && (!nearSideGate || (!openWestDoor && !openEastDoor)))
                 {
                     if (!openWestDoor || !nearSideGate)
                     {
                         ObjMeshLoader.SpawnPiece("WallRuneTablet_Gothic", wallRunes,
-                            new Vector3(westX + 0.16f, 0.85f, pz), Quaternion.Euler(0f, 90f, 0f),
-                            Vector3.one * 1.05f, null, addBoxCollider: false, castShadows: false);
+                            new Vector3(westX + 0.12f, 1.35f, pz), Quaternion.Euler(0f, 90f, 0f),
+                            Vector3.one * 0.92f, null, addBoxCollider: false, castShadows: false);
                     }
                     if (!openEastDoor || !nearSideGate)
                     {
                         ObjMeshLoader.SpawnPiece("WallRuneTablet_Gothic", wallRunes,
-                            new Vector3(eastX - 0.16f, 0.85f, pz), Quaternion.Euler(0f, -90f, 0f),
-                            Vector3.one * 1.05f, null, addBoxCollider: false, castShadows: false);
+                            new Vector3(eastX - 0.12f, 1.35f, pz), Quaternion.Euler(0f, -90f, 0f),
+                            Vector3.one * 0.92f, null, addBoxCollider: false, castShadows: false);
                     }
                 }
             }
@@ -287,8 +295,11 @@ namespace AbyssGame
             float centerX = 0f)
         {
             BiomeAtmosphereData bData = BiomeAtmosphereLibrary.Get(biome);
-            Material wallMat = PbrMaterialLibrary.GothicStone(bData.wallStoneTint);
-            Material floorMat = PbrMaterialLibrary.CathedralFloor(bData.floorStoneTint);
+            Material wallMat = bData.preferMossyStone
+                ? PbrMaterialLibrary.MossyGothicBrick(bData.wallStoneTint)
+                : PbrMaterialLibrary.GothicBrickWall(bData.wallStoneTint);
+            Material archMat = PbrMaterialLibrary.GothicCutStone(bData.wallStoneTint * 0.96f);
+            Material floorMat = PbrMaterialLibrary.GothicBrickFloor(bData.floorStoneTint);
             float effWallH = Mathf.Max(6.4f, wallHeight);
 
             var cor = new GameObject("ModularCorridor").transform;
@@ -333,7 +344,7 @@ namespace AbyssGame
             // Gothic Archway framing corridor center
             ObjMeshLoader.SpawnPiece("GothicArchVault", cor,
                 new Vector3(centerX, 0f, centerZ), Quaternion.identity,
-                new Vector3(corridorW / 4f, effWallH / 5.1f, 1f), wallMat, false, false);
+                new Vector3(corridorW / 4f, effWallH / 5.1f, 1f), archMat, false, false);
 
             // Walkable Aged-Oak Wooden Plank Bridge along corridor center
             BuildWoodenPlankDeck(cor, "CorridorBridge", new Vector3(centerX, 0f, centerZ), Mathf.Min(3.6f, corridorW - 1.4f), corridorLen - 0.6f);
@@ -372,8 +383,11 @@ namespace AbyssGame
             DungeonBiome biome)
         {
             BiomeAtmosphereData bData = BiomeAtmosphereLibrary.Get(biome);
-            Material wallMat = PbrMaterialLibrary.GothicStone(bData.wallStoneTint);
-            Material floorMat = PbrMaterialLibrary.CathedralFloor(bData.floorStoneTint);
+            Material wallMat = bData.preferMossyStone
+                ? PbrMaterialLibrary.MossyGothicBrick(bData.wallStoneTint)
+                : PbrMaterialLibrary.GothicBrickWall(bData.wallStoneTint);
+            Material archMat = PbrMaterialLibrary.GothicCutStone(bData.wallStoneTint * 0.96f);
+            Material floorMat = PbrMaterialLibrary.GothicBrickFloor(bData.floorStoneTint);
             float effWallH = Mathf.Max(6.4f, wallHeight);
 
             var cor = new GameObject("ModularSideCorridor_EW").transform;
@@ -415,7 +429,7 @@ namespace AbyssGame
 
             ObjMeshLoader.SpawnPiece("GothicArchVault", cor,
                 new Vector3(centerX, 0f, centerZ), Quaternion.Euler(0f, 90f, 0f),
-                new Vector3(corridorW / 4f, effWallH / 5.1f, 1f), wallMat, false, false);
+                new Vector3(corridorW / 4f, effWallH / 5.1f, 1f), archMat, false, false);
 
             // Cool arcane blue torch + warm torch contrast guiding player to hidden Treasure Room
             SpawnWallTorch(cor, new Vector3(centerX, 2.55f, centerZ + corridorW * 0.5f - 0.14f), Quaternion.Euler(0f, 180f, 0f),
@@ -436,9 +450,7 @@ namespace AbyssGame
             RoomType roomType = RoomType.Combat)
         {
             BiomeAtmosphereData bData = BiomeAtmosphereLibrary.Get(biome);
-            Material stoneMat = bData.preferMossyStone
-                ? PbrMaterialLibrary.MossyRuins(bData.wallStoneTint)
-                : PbrMaterialLibrary.GothicStone(bData.wallStoneTint);
+            Material stoneMat = PbrMaterialLibrary.GothicCutStone(bData.wallStoneTint);
 
             var props = new GameObject("BiomeProps_" + biome).transform;
             props.SetParent(root, false);
@@ -998,10 +1010,12 @@ namespace AbyssGame
 
         public static void BuildGothicSanctuaryStage(Transform stageRoot, Vector3 focusCenter, bool wideForParty = false)
         {
-            Color gloomyStoneTint = new Color(0.54f, 0.54f, 0.62f, 1f);
-            Color gloomyFloorTint = new Color(0.58f, 0.58f, 0.66f, 1f);
-            Material floorMat = PbrMaterialLibrary.CathedralFloor(gloomyFloorTint);
-            Material wallMat = PbrMaterialLibrary.GothicStone(gloomyStoneTint);
+            Color sanctuaryBrickTint = new Color(0.84f, 0.82f, 0.86f, 1f);
+            Color sanctuaryStoneTint = new Color(0.82f, 0.82f, 0.88f, 1f);
+            Color sanctuaryFloorTint = new Color(0.84f, 0.84f, 0.88f, 1f);
+            Material floorMat = PbrMaterialLibrary.GothicBrickFloor(sanctuaryFloorTint);
+            Material wallMat = PbrMaterialLibrary.GothicBrickWall(sanctuaryBrickTint);
+            Material stoneMat = PbrMaterialLibrary.GothicCutStone(sanctuaryStoneTint);
             Material ironMat = PbrMaterialLibrary.WroughtIron();
 
             var floorRoot = new GameObject("SanctuaryStoneFloor").transform;
@@ -1047,7 +1061,7 @@ namespace AbyssGame
                 Vector3 pPos = focusCenter + new Vector3(Mathf.Sin(rad) * radiusX, 0f, Mathf.Cos(rad) * radiusZ + 0.4f);
                 ObjMeshLoader.SpawnPiece("GothicPillar", stageRoot,
                     pPos, Quaternion.Euler(0f, apseAngles[i], 0f), new Vector3(1.05f, 1.20f, 1.05f),
-                    wallMat, addBoxCollider: false, castShadows: false);
+                    stoneMat, addBoxCollider: false, castShadows: false);
 
                 if (i == 1 || i == 4)
                 {
@@ -1058,7 +1072,7 @@ namespace AbyssGame
 
             ObjMeshLoader.SpawnPiece("GothicArchVault", stageRoot,
                 focusCenter + new Vector3(0f, 0f, 5.8f), Quaternion.Euler(0f, 180f, 0f),
-                new Vector3(1.25f, 1.18f, 1.1f), wallMat, addBoxCollider: false, castShadows: false);
+                new Vector3(1.25f, 1.18f, 1.1f), stoneMat, addBoxCollider: false, castShadows: false);
             ObjMeshLoader.SpawnPiece("GothicChandelier_GnG", stageRoot,
                 focusCenter + new Vector3(0f, 4.4f, 1.8f), Quaternion.identity,
                 Vector3.one * 0.95f, ironMat, addBoxCollider: false, castShadows: false);
@@ -1069,11 +1083,11 @@ namespace AbyssGame
                 Vector3.one * 1.02f, null, addBoxCollider: false, castShadows: false);
             ObjMeshLoader.SpawnPiece("GuardianStatue_Gothic", stageRoot,
                 focusCenter + new Vector3(statX, 0f, 4.1f), Quaternion.Euler(0f, -158f, 0f),
-                Vector3.one * 1.08f, wallMat, addBoxCollider: false, castShadows: false);
+                Vector3.one * 1.08f, stoneMat, addBoxCollider: false, castShadows: false);
 
             ObjMeshLoader.SpawnPiece("StoneCoffin_GnG", stageRoot,
                 focusCenter + new Vector3(-statX - 1.6f, 0f, 2.4f), Quaternion.Euler(0f, 68f, 0f),
-                Vector3.one * 0.95f, wallMat, addBoxCollider: false, castShadows: false);
+                Vector3.one * 0.95f, stoneMat, addBoxCollider: false, castShadows: false);
             ObjMeshLoader.SpawnPiece("RitualTable_GnG", stageRoot,
                 focusCenter + new Vector3(statX + 1.6f, 0f, 2.5f), Quaternion.Euler(0f, -68f, 0f),
                 Vector3.one * 0.95f, PbrMaterialLibrary.AgedOakWood(), addBoxCollider: false, castShadows: false);
@@ -1086,10 +1100,10 @@ namespace AbyssGame
 
             ObjMeshLoader.SpawnPiece("CandleGroup_GnG", stageRoot,
                 focusCenter + new Vector3(-brazX + 0.65f, 0f, 1.55f), Quaternion.Euler(0f, 22f, 0f),
-                Vector3.one, wallMat, addBoxCollider: false, castShadows: false);
+                Vector3.one, stoneMat, addBoxCollider: false, castShadows: false);
             ObjMeshLoader.SpawnPiece("CandleGroup_GnG", stageRoot,
                 focusCenter + new Vector3(brazX - 0.65f, 0f, 1.55f), Quaternion.Euler(0f, -24f, 0f),
-                Vector3.one, wallMat, addBoxCollider: false, castShadows: false);
+                Vector3.one, stoneMat, addBoxCollider: false, castShadows: false);
 
             SpawnVolumetricShaft(stageRoot, focusCenter + new Vector3(-1.4f, 0.02f, 2.6f), Quaternion.Euler(0f, 20f, 0f),
                 new Vector3(0.92f, 0.95f, 0.92f), PbrMaterialLibrary.LightShaft(WarmShaftTint, 1.0f));

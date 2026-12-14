@@ -19,8 +19,10 @@ namespace AbyssGame
         public bool isSideBranch;
         public bool discovered;
         public bool activated;
+        public bool spawningInProgress;
         public bool cleared;
         public Transform roomRoot;
+        public Light[] cachedColonnadeLights;
         public DungeonGate entryGate;
         public DungeonGate exitGate;
         public DungeonGate sideGate;
@@ -28,6 +30,7 @@ namespace AbyssGame
         public WorldTreasureChest bonusChest;
         public readonly List<ActorUnit> activeMonsters = new List<ActorUnit>();
         public readonly List<WorldRunePillar> puzzlePillars = new List<WorldRunePillar>();
+        public readonly List<RuneSealEnergyBeam> puzzleBeams = new List<RuneSealEnergyBeam>();
     }
 
     /// <summary>
@@ -78,7 +81,10 @@ namespace AbyssGame
             SoulAnchorRespawnAvailable = true;
             CombatFeelManager.I.ResetRunCombo();
 
-            // Setup Abyss Director
+            // Setup Abyss Director & Online/LAN Co-op Synchronizer
+            if (LanRoomBridge.IsLanActive && GetComponent<CoopDungeonSync>() == null)
+                gameObject.AddComponent<CoopDungeonSync>();
+
             var dirGo = new GameObject("AbyssDirectorAI");
             dirGo.transform.SetParent(transform, false);
             var director = dirGo.AddComponent<AbyssDirectorAI>();
@@ -94,8 +100,82 @@ namespace AbyssGame
             // Activate Entrance Room immediately & cull distant room props/VFX/lights for iGPU smoothness
             ActivateRoom(0);
             ApplyRoomDistanceCulling(0);
+            StartCoroutine(PrewarmDungeonAssetsGradual());
             ShowBanner($"TẦNG {GameSession.I.Profile.selectedFloor}: ABYSSAL DUNGEON — {director.CompositionTag}", 4f);
             GameAudio.I.PlayMusic(GameMusic.Dungeon);
+        }
+
+        /// <summary>
+        /// Spreads enemy/boss prefab loads, combat VFX warmups, and Boss/Biome audio loads across frames
+        /// while the party is in the Entrance Hall so crossing into Combat/Elite/Boss rooms causes zero freeze spikes.
+        /// </summary>
+        private IEnumerator PrewarmDungeonAssetsGradual()
+        {
+            yield return null;
+
+            // 1. Preload all 11 enemy & boss prefabs (1 per frame so Entrance Hall stays 60 FPS)
+            for (int i = 0; i < CharacterVisualFactory.AllEnemyResourceKeys.Length; i++)
+            {
+                CharacterVisualFactory.GetOrLoadEnemyPrefab(CharacterVisualFactory.AllEnemyResourceKeys[i]);
+                yield return null;
+            }
+            ObjMeshLoader.GetMesh("Enemy_Elite_AffixCrownBanner");
+            yield return null;
+
+            // 2. Prewarm core combat & boss VFX pools (1 per frame)
+            var mgr = VFXManager.EnsureInstance();
+            if (mgr != null)
+            {
+                VFXType[] combatTypes =
+                {
+                    VFXType.Wpn_LightSlash, VFXType.Wpn_HeavyCleave, VFXType.Wpn_SpinWhirlwind,
+                    VFXType.Wpn_SpellImpact, VFXType.Wpn_MuzzleCastBurst, VFXType.Wpn_ArrowImpact,
+                    VFXType.Wpn_ShieldBlockAegis, VFXType.Wpn_PoiseShatter, VFXType.DodgeTrail
+                };
+                for (int i = 0; i < combatTypes.Length; i++)
+                {
+                    int prewarmCount = combatTypes[i] == VFXType.DodgeTrail ? 4 : 2;
+                    mgr.Prewarm(combatTypes[i], prewarmCount);
+                    yield return null;
+                }
+            }
+
+            // 3. Prewarm core GnG hit & party attack prefabs (1 per frame)
+            var gng = GnGSkillVfxDispatcher.EnsureInstance();
+            if (gng != null)
+            {
+                string[] gngKeys =
+                {
+                    "GnG_Hit_Sword", "GnG_Hit_Metal", "GnG_Hit_HolyHammer",
+                    "GnG_Archer_TriShoot", "GnG_Wizard_ArcaneMissile", "GnG_Cleric_HolySkill",
+                    "GnG_Warrior_RapidStrike", "GnG_Berserker_Slash", "GnG_Rogue_Slash1"
+                };
+                for (int i = 0; i < gngKeys.Length; i++)
+                {
+                    gng.PrewarmKey(gngKeys[i]);
+                    yield return null;
+                }
+            }
+
+            // 4. Preload Boss BGM, Boss Roar, Explosion & Room Biome Ambiences
+            if (GameAudio.I != null)
+            {
+                GameAudio.I.PrewarmMusic(GameMusic.Boss);
+                yield return null;
+                GameAudio.I.PrewarmSfx(GameSfx.BossRoar);
+                GameAudio.I.PrewarmSfx(GameSfx.Explosion);
+                yield return null;
+                string[] ambs =
+                {
+                    "amb_ancient_dungeon", "amb_abyssal_cave", "amb_underground_fortress",
+                    "amb_crystal_chamber", "amb_cursed_forest", "amb_boss_arena"
+                };
+                for (int i = 0; i < ambs.Length; i++)
+                {
+                    GameAudio.I.PrewarmAmbience(ambs[i]);
+                    yield return null;
+                }
+            }
         }
 
         private void PrewarmEnvironmentVfx()
@@ -128,7 +208,8 @@ namespace AbyssGame
         private void ConstructRoomsGeometry()
         {
             int floor = GameSession.I.Profile.selectedFloor;
-            var specs = ProceduralDungeonGenerator.GenerateSeededDungeon(floor, 0, out bool graphValid);
+            int netSeed = LanRoomBridge.IsLanActive ? LanRoomBridge.I.DungeonSeed : 0;
+            var specs = ProceduralDungeonGenerator.GenerateSeededDungeon(floor, netSeed, out bool graphValid);
             if (!graphValid)
                 Debug.LogWarning("[DungeonWorldBuilder] Dungeon graph reachability check failed!");
 
@@ -245,6 +326,10 @@ namespace AbyssGame
                 CombineStaticSubtree(rRoot.transform.Find("ModularFloorTiles"));
                 CombineStaticSubtree(rRoot.transform.Find("ModularPerimeterWalls"));
                 CombineStaticSubtree(rRoot.transform.Find("GothicVaults"));
+
+                // Cache colonnade lights once at build time (0 runtime GetComponentsInChildren allocations on room transition!)
+                Transform colonnade = rRoot.transform.Find("GothicColonnade");
+                room.cachedColonnadeLights = colonnade != null ? colonnade.GetComponentsInChildren<Light>(true) : Array.Empty<Light>();
             }
         }
 
@@ -371,6 +456,10 @@ namespace AbyssGame
                 new Vector3(0f, 0f, -2.8f)
             };
 
+            bool netActive = LanRoomBridge.IsLanActive;
+            int targetLocalSlot = netActive ? LanRoomBridge.I.LocalSlotIndex : 0;
+            bool assignedLocal = false;
+
             int spawned = 0;
             for (int i = 0; i < 4; i++)
             {
@@ -380,8 +469,10 @@ namespace AbyssGame
                 var heroGo = new GameObject($"Hero_{i}_{slot.playerName}");
                 heroGo.transform.position = startCenter + offsets[Mathf.Clamp(spawned, 0, 3)];
                 var unit = heroGo.AddComponent<ActorUnit>();
-                bool isLocal = (spawned == 0);
-                unit.InitHero(slot.classId, slot.buildId, GameSession.I.Profile.level, slot.playerName, isLocal, i);
+                bool isLocal = netActive ? (i == targetLocalSlot) : (spawned == 0);
+                if (isLocal) assignedLocal = true;
+                int heroLvl = isLocal ? GameSession.I.Profile.level : Mathf.Max(1, slot.level > 0 ? slot.level : GameSession.I.Profile.level);
+                unit.InitHero(slot.classId, slot.buildId, heroLvl, slot.playerName, isLocal, i);
 
                 if (isLocal)
                 {
@@ -394,6 +485,14 @@ namespace AbyssGame
                         cam.Target = heroGo.transform;
                     }
                 }
+                else if (netActive)
+                {
+                    // Host runs AI ONLY for non-human slots; remote humans & all non-local heroes on Clients use RemoteActorMirror!
+                    if (LanRoomBridge.I.IsHosting && !slot.isHuman)
+                        heroGo.AddComponent<HeroPartyAI>();
+                    else
+                        heroGo.AddComponent<RemoteActorMirror>();
+                }
                 else
                 {
                     heroGo.AddComponent<HeroPartyAI>();
@@ -402,6 +501,25 @@ namespace AbyssGame
                 PartyUnits.Add(unit);
                 spawned++;
             }
+
+            if (!assignedLocal && PartyUnits.Count > 0)
+            {
+                var fallback = PartyUnits[0];
+                fallback.IsLocalPlayer = true;
+                LocalHero = fallback;
+                var rem = fallback.GetComponent<RemoteActorMirror>();
+                if (rem != null) Destroy(rem);
+                var ai = fallback.GetComponent<HeroPartyAI>();
+                if (ai != null) Destroy(ai);
+                if (fallback.GetComponent<HeroPlayerInput>() == null)
+                    fallback.gameObject.AddComponent<HeroPlayerInput>();
+                if (Camera.main != null)
+                {
+                    var cam = Camera.main.GetComponent<OrbitCamera3D>();
+                    if (cam == null) cam = Camera.main.gameObject.AddComponent<OrbitCamera3D>();
+                    cam.Target = fallback.transform;
+                }
+            }
         }
 
         private void Update()
@@ -409,23 +527,28 @@ namespace AbyssGame
             if (BannerTimer > 0f) BannerTimer -= Time.deltaTime;
             if (RunFinished) return;
 
-            // Check total party wipe
-            bool anyAliveHero = false;
-            foreach (var h in PartyUnits)
-                if (h != null && !h.IsDead && !h.IsDowned) anyAliveHero = true;
+            bool isRemoteClient = CoopDungeonSync.IsClient;
 
-            if (!anyAliveHero && PartyUnits.Count > 0)
+            // Check total party wipe (Host-authoritative in Co-op)
+            if (!isRemoteClient)
             {
-                if (SoulAnchorRespawnAvailable)
+                bool anyAliveHero = false;
+                foreach (var h in PartyUnits)
+                    if (h != null && !h.IsDead && !h.IsDowned) anyAliveHero = true;
+
+                if (!anyAliveHero && PartyUnits.Count > 0)
                 {
-                    TriggerSoulAnchorPartyRespawn();
+                    if (SoulAnchorRespawnAvailable)
+                    {
+                        TriggerSoulAnchorPartyRespawn();
+                        return;
+                    }
+                    CompleteRun(false);
                     return;
                 }
-                CompleteRun(false);
-                return;
             }
 
-            // Detect player entering any room (full 2D X & Z bounds supporting main path + branching Treasure Room!)
+            // Detect local hero entering any room for culling/biome + trigger activation on Host
             if (LocalHero != null && !LocalHero.IsDead)
             {
                 Vector3 hp = LocalHero.transform.position;
@@ -442,17 +565,38 @@ namespace AbyssGame
                             if (BiomeAtmosphereController.Instance != null)
                                 BiomeAtmosphereController.Instance.ApplyBiome(rm.biome, instant: false);
                         }
-                        if (!rm.activated) ActivateRoom(i);
+                        if (!isRemoteClient && !rm.activated) ActivateRoom(i);
                         break;
                     }
                 }
             }
 
-            // Check active room completion
+            // On Host in Online/LAN Co-op: any remote human hero entering a room also activates it!
+            if (!isRemoteClient && LanRoomBridge.IsLanActive)
+            {
+                for (int p = 0; p < PartyUnits.Count; p++)
+                {
+                    var h = PartyUnits[p];
+                    if (h == null || h.IsLocalPlayer || h.IsDead) continue;
+                    int sIdx = h.PartySlotIndex;
+                    if (sIdx < 0 || sIdx >= 4 || GameSession.I.Party[sIdx] == null || !GameSession.I.Party[sIdx].isHuman) continue;
+                    for (int i = 1; i < Rooms.Count; i++)
+                    {
+                        var rm = Rooms[i];
+                        if (!rm.activated && IsPointInsideRoom(h.transform.position, rm, inset: 1.35f))
+                        {
+                            ActivateRoom(i);
+                            break;
+                        }
+                    }
+                }
+            }
+
+            // Check active room completion (Host-authoritative; wait until staggered spawns finish!)
             if (CurrentRoomIndex >= 0 && CurrentRoomIndex < Rooms.Count)
             {
                 var cur = Rooms[CurrentRoomIndex];
-                if (cur.activated && !cur.cleared)
+                if (cur.activated && !cur.cleared && !cur.spawningInProgress)
                 {
                     cur.activeMonsters.RemoveAll(m => m == null || m.IsDead);
 
@@ -461,19 +605,19 @@ namespace AbyssGame
                         int lit = 0;
                         foreach (var p in cur.puzzlePillars) if (p.Activated) lit++;
                         CurrentObjective = $"{cur.title} — Kích hoạt Ấn Phong Cổ ({lit}/3) [Phím F]";
-                        if (lit >= 3 && cur.activeMonsters.Count == 0)
+                        if (!isRemoteClient && lit >= 3 && cur.activeMonsters.Count == 0)
                             MarkRoomCleared(cur);
                     }
                     else if (cur.type == RoomType.Boss)
                     {
                         CurrentObjective = "ĐÁNH BẠI BOSS CUỐI: ABYSSAL KNIGHT!";
-                        if (cur.activeMonsters.Count == 0)
+                        if (!isRemoteClient && cur.activeMonsters.Count == 0)
                             MarkRoomCleared(cur);
                     }
                     else
                     {
                         CurrentObjective = $"{cur.title} — Tiêu diệt quái còn lại: {cur.activeMonsters.Count}";
-                        if (cur.activeMonsters.Count == 0)
+                        if (!isRemoteClient && cur.activeMonsters.Count == 0)
                             MarkRoomCleared(cur);
                     }
                 }
@@ -501,10 +645,14 @@ namespace AbyssGame
             if (room.exitGate != null) room.exitGate.SetOpen(false);
             if (room.sideGate != null) room.sideGate.SetOpen(false);
 
+            // Pull ONLY AI teammates inside room (never yank human co-op players teleporting on their own screen)
             foreach (var h in PartyUnits)
             {
                 if (h != null && !h.IsLocalPlayer && !h.IsDead)
                 {
+                    bool isHumanRemote = LanRoomBridge.IsLanActive && h.PartySlotIndex >= 0 && h.PartySlotIndex < 4
+                        && GameSession.I.Party[h.PartySlotIndex] != null && GameSession.I.Party[h.PartySlotIndex].isHuman;
+                    if (isHumanRemote) continue;
                     if (!IsPointInsideRoom(h.transform.position, room, inset: 0.55f))
                     {
                         if (h.Controller != null) h.Controller.enabled = false;
@@ -517,7 +665,124 @@ namespace AbyssGame
                 }
             }
 
-            SpawnEncounterForRoom(room);
+            StartCoroutine(SpawnEncounterStaggeredRoutine(room, idx));
+        }
+
+        private struct PendingMonsterOrder
+        {
+            public EnemyDef def;
+            public Vector3 pos;
+            public bool elite;
+            public bool miniBoss;
+            public bool isBoss;
+        }
+
+        private IEnumerator SpawnEncounterStaggeredRoutine(DungeonRoomRuntime room, int idx)
+        {
+            room.spawningInProgress = true;
+            var orders = BuildEncounterOrders(room);
+            int floor = GameSession.I.Profile.selectedFloor;
+
+            // Spawn at most 2 monsters per frame so entering a 6-9 mob room never freezes a single frame!
+            const int batchPerFrame = 2;
+            for (int i = 0; i < orders.Count; i++)
+            {
+                var o = orders[i];
+                var unit = SpawnMonsterAt(o.def, o.pos, floor, o.elite, o.miniBoss, o.isBoss);
+                if (o.isBoss)
+                {
+                    var bossAi = unit.GetComponent<AbyssalBossAI>();
+                    if (bossAi != null)
+                    {
+                        bossAi.ArenaCenter = room.center;
+                        bossAi.ArenaRadius = room.width * 0.5f - 1.2f;
+                    }
+                }
+                room.activeMonsters.Add(unit);
+
+                if ((i + 1) % batchPerFrame == 0 && i + 1 < orders.Count)
+                    yield return null;
+            }
+
+            room.spawningInProgress = false;
+            CoopDungeonSync.Instance?.HostBroadcastRoomActivated(idx, room.activeMonsters);
+        }
+
+        public void ApplyClientRoomActivated(int idx, NetMonsterSpawn[] spawns)
+        {
+            if (idx < 0 || idx >= Rooms.Count) return;
+            var room = Rooms[idx];
+            room.discovered = true;
+            if (room.activated) return;
+            room.activated = true;
+            CurrentRoomIndex = idx;
+            ApplyRoomDistanceCulling(idx);
+            if (BiomeAtmosphereController.Instance != null)
+                BiomeAtmosphereController.Instance.ApplyBiome(room.biome, instant: false);
+
+            if (room.type == RoomType.Entrance)
+            {
+                room.cleared = true;
+                if (room.exitGate != null) room.exitGate.SetOpen(true);
+                return;
+            }
+
+            if (room.entryGate != null) room.entryGate.SetOpen(false);
+            if (room.exitGate != null) room.exitGate.SetOpen(false);
+            if (room.sideGate != null) room.sideGate.SetOpen(false);
+
+            int floor = GameSession.I.Profile.selectedFloor;
+            if (spawns != null)
+            {
+                for (int i = 0; i < spawns.Length; i++)
+                {
+                    var sp = spawns[i];
+                    EnemyDef def = sp.isBoss ? GameDB.Boss : (GameDB.Enemies.ContainsKey(sp.enemyId) ? GameDB.Enemies[sp.enemyId] : GameDB.Enemies["Skeleton"]);
+                    var go = new GameObject("NetMonster_" + sp.netId + "_" + def.id);
+                    go.transform.position = new Vector3(sp.x, 0f, sp.z);
+                    var unit = go.AddComponent<ActorUnit>();
+                    unit.InitMonster(def, floor, 1f, 1f, sp.elite, sp.miniBoss);
+                    if (sp.maxHp > 1f) { unit.MaxHp = sp.maxHp; unit.Hp = sp.maxHp; }
+                    var mirror = go.AddComponent<RemoteActorMirror>();
+                    mirror.IsRemoteMonster = true;
+                    mirror.NetMonsterId = sp.netId;
+                    CoopDungeonSync.Instance?.RegisterClientMonster(sp.netId, unit);
+                    room.activeMonsters.Add(unit);
+                }
+            }
+
+            if (room.type == RoomType.Boss)
+            {
+                GameAudio.I.PlayMusic(GameMusic.Boss);
+                GameAudio.I.PlaySfx(GameSfx.BossRoar, 1f);
+                ShowBanner("BOSS CUỐI: ABYSSAL KNIGHT — CHIẾN BINH VỰC THẲM!", 4.5f);
+            }
+            else if (room.type == RoomType.MiniBoss)
+                ShowBanner("MINI BOSS XUẤT HIỆN: ANCIENT CRYSTAL GOLEM!", 3.5f);
+            else if (room.type == RoomType.Elite)
+                ShowBanner("CHẠM TRÁN QUÁI TINH ANH: DARK KNIGHT & DEMON!", 3.2f);
+            else if (room.type == RoomType.Puzzle)
+                ShowBanner("PHÒNG GIẢI ĐỐ: Thắp sáng cả 3 Trụ Ấn Phong Cổ [Phím F] & tiêu diệt Kẻ Canh Giữ!", 4f);
+        }
+
+        public void ApplyClientRoomCleared(int idx)
+        {
+            if (idx < 0 || idx >= Rooms.Count) return;
+            var room = Rooms[idx];
+            if (!room.cleared) MarkRoomCleared(room);
+        }
+
+        public void ApplyClientMonsterKillRewards(Vector3 pos, int exp, int gold, int dropCount, int minRarity, bool isBoss)
+        {
+            int floor = GameSession.I.Profile.selectedFloor;
+            if (AbyssDirectorAI.Instance != null) AbyssDirectorAI.Instance.RecordKill();
+            AwardExpAndGold(exp, gold);
+            for (int i = 0; i < dropCount; i++)
+            {
+                EquipItem item = LootRoller.RollItem(floor, minRarity, isBoss ? 0.9f : 0f);
+                Vector3 offset = new Vector3(UnityEngine.Random.Range(-1.2f, 1.2f), 0f, UnityEngine.Random.Range(-1.2f, 1.2f));
+                LootOrbPickup.Spawn(pos + offset, item);
+            }
         }
 
         private static bool IsPointInsideRoom(Vector3 pos, DungeonRoomRuntime rm, float inset)
@@ -528,9 +793,9 @@ namespace AbyssGame
                 && pos.z >= rm.center.z - hz && pos.z <= rm.center.z + hz;
         }
 
-        private void SpawnEncounterForRoom(DungeonRoomRuntime room)
+        private List<PendingMonsterOrder> BuildEncounterOrders(DungeonRoomRuntime room)
         {
-            int floor = GameSession.I.Profile.selectedFloor;
+            var orders = new List<PendingMonsterOrder>(10);
             var dir = AbyssDirectorAI.Instance;
             int delta = dir != null ? dir.ExtraMonsterDelta : 0;
 
@@ -551,66 +816,59 @@ namespace AbyssGame
                         {
                             string id = pool[i % pool.Length];
                             bool bonusElite = (dir != null && dir.PromoteBonusElite && i == count - 1);
-                            Vector3 pos = RandomPointInRoom(room, 3.5f);
-                            room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies[id], pos, floor, bonusElite, false));
+                            orders.Add(new PendingMonsterOrder { def = GameDB.Enemies[id], pos = RandomPointInRoom(room, 3.5f), elite = bonusElite });
                         }
                         break;
                     }
 
                 case RoomType.Treasure:
                     {
-                        // Optional Vault Guardians protecting the dual Reliquary Treasure Chests
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["SkeletonWarrior"], room.center + new Vector3(1.5f, 0f, 0f), floor, true, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["SkeletonMage"], room.center + new Vector3(4.0f, 0f, 2.2f), floor, false, false));
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonWarrior"], pos = room.center + new Vector3(1.5f, 0f, 0f), elite = true });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonMage"], pos = room.center + new Vector3(4.0f, 0f, 2.2f) });
                         ShowBanner("PHÒNG KHO BÁU CỔ ĐẠI! Đánh bại Hộ Vệ Hầm Mộ để mở 2 Rương Cổ Vật!", 3.8f);
                         break;
                     }
 
                 case RoomType.Elite:
                     {
-                        // Elite Dark Knight + Demon Assassin + Skeleton Warrior Tank + Skeleton Mage
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["DarkKnight"], room.center + new Vector3(-2.5f, 0f, 3f), floor, true, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["Demon"], room.center + new Vector3(2.5f, 0f, 3f), floor, true, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["SkeletonWarrior"], room.center + new Vector3(0f, 0f, 0.5f), floor, false, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["SkeletonMage"], room.center + new Vector3(0f, 0f, 5.5f), floor, false, false));
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["DarkKnight"], pos = room.center + new Vector3(-2.5f, 0f, 3f), elite = true });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["Demon"], pos = room.center + new Vector3(2.5f, 0f, 3f), elite = true });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonWarrior"], pos = room.center + new Vector3(0f, 0f, 0.5f) });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonMage"], pos = room.center + new Vector3(0f, 0f, 5.5f) });
                         if (delta > 0)
-                            room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["GoblinArcher"], RandomPointInRoom(room, 4f), floor, false, false));
+                            orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["GoblinArcher"], pos = RandomPointInRoom(room, 4f) });
                         ShowBanner("CHẠM TRÁN QUÁI TINH ANH: DARK KNIGHT & DEMON!", 3.2f);
                         break;
                     }
 
                 case RoomType.Puzzle:
                     {
-                        // Guardians watching the 3 Rune Pillars
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["ForestMonster"], room.center + new Vector3(-4f, 0f, 2f), floor, false, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["ForestMonster"], room.center + new Vector3(4f, 0f, 2f), floor, false, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["SkeletonMage"], room.center + new Vector3(0f, 0f, 5f), floor, false, false));
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["ForestMonster"], pos = room.center + new Vector3(-4f, 0f, 2f) });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["ForestMonster"], pos = room.center + new Vector3(4f, 0f, 2f) });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonMage"], pos = room.center + new Vector3(0f, 0f, 5f) });
                         ShowBanner("PHÒNG GIẢI ĐỐ: Thắp sáng cả 3 Trụ Ấn Phong Cổ [Phím F] & tiêu diệt Kẻ Canh Giữ!", 4f);
                         break;
                     }
 
                 case RoomType.MiniBoss:
                     {
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["CrystalGolem"], room.center + new Vector3(0f, 0f, 3.5f), floor, true, true));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["GoblinArcher"], room.center + new Vector3(-5.5f, 0f, 4.5f), floor, false, false));
-                        room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["GoblinArcher"], room.center + new Vector3(5.5f, 0f, 4.5f), floor, false, false));
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["CrystalGolem"], pos = room.center + new Vector3(0f, 0f, 3.5f), elite = true, miniBoss = true });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["GoblinArcher"], pos = room.center + new Vector3(-5.5f, 0f, 4.5f) });
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["GoblinArcher"], pos = room.center + new Vector3(5.5f, 0f, 4.5f) });
                         if (delta >= 0)
-                            room.activeMonsters.Add(SpawnMonsterAt(GameDB.Enemies["SkeletonWarrior"], room.center + new Vector3(0f, 0f, 0.5f), floor, false, false));
+                            orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonWarrior"], pos = room.center + new Vector3(0f, 0f, 0.5f) });
                         ShowBanner("MINI BOSS XUẤT HIỆN: ANCIENT CRYSTAL GOLEM!", 3.5f);
                         break;
                     }
 
                 case RoomType.Boss:
                     {
-                        var bossUnit = SpawnMonsterAt(GameDB.Boss, room.center + new Vector3(0f, 0f, 5f), floor, true, false, isBoss: true);
-                        var bossAi = bossUnit.GetComponent<AbyssalBossAI>();
-                        bossAi.ArenaCenter = room.center;
-                        bossAi.ArenaRadius = room.width * 0.5f - 1.2f;
-                        room.activeMonsters.Add(bossUnit);
+                        orders.Add(new PendingMonsterOrder { def = GameDB.Boss, pos = room.center + new Vector3(0f, 0f, 5f), elite = true, isBoss = true });
                         ShowBanner("BOSS CUỐI: ABYSSAL KNIGHT — CHIẾN BINH VỰC THẲM!", 4.5f);
                         break;
                     }
             }
+            return orders;
         }
 
         public ActorUnit SpawnMonsterAt(EnemyDef def, Vector3 pos, int floor, bool elite, bool miniBoss, bool isBoss = false)
@@ -652,10 +910,11 @@ namespace AbyssGame
 
             // Loot drop roll (Section 3.8)
             float dropChance = m.IsBoss ? 1f : (m.IsMiniBoss ? 1f : (m.IsElite ? 0.78f : 0.35f));
+            int drops = 0;
+            int minRarity = m.IsBoss ? 3 : (m.IsMiniBoss ? 2 : (m.IsElite ? 1 : 0));
             if (UnityEngine.Random.value <= dropChance)
             {
-                int drops = m.IsBoss ? 3 : (m.IsMiniBoss ? 2 : 1);
-                int minRarity = m.IsBoss ? 3 : (m.IsMiniBoss ? 2 : (m.IsElite ? 1 : 0));
+                drops = m.IsBoss ? 3 : (m.IsMiniBoss ? 2 : 1);
                 for (int i = 0; i < drops; i++)
                 {
                     EquipItem item = LootRoller.RollItem(floor, minRarity, m.IsBoss ? 0.9f : 0f);
@@ -663,6 +922,7 @@ namespace AbyssGame
                     LootOrbPickup.Spawn(m.transform.position + offset, item);
                 }
             }
+            CoopDungeonSync.Instance?.HostBroadcastMonsterKilled(m, exp, gold, drops, minRarity, m.IsBoss);
         }
 
         public void AwardExpAndGold(int exp, int gold)
@@ -707,9 +967,20 @@ namespace AbyssGame
             var room = Rooms.Find(r => r.type == RoomType.Puzzle);
             if (room != null)
             {
+                int pIdx = room.puzzlePillars.IndexOf(pillar);
+                if (pIdx >= 0)
+                    CoopDungeonSync.Instance?.BroadcastPuzzlePillarActivated(room.index, pIdx);
                 foreach (var p in room.puzzlePillars) if (p.Activated) lit++;
                 if (pillar != null && room.exitGate != null)
-                    RuneSealEnergyBeam.SpawnConnectorBeam(transform, pillar.Position, room.exitGate.transform.position, new Color(1f, 0.85f, 0.28f));
+                {
+                    var beamParent = room.roomRoot != null ? room.roomRoot : transform;
+                    var beam = RuneSealEnergyBeam.SpawnConnectorBeam(beamParent, pillar.Position, room.exitGate.transform.position, new Color(1f, 0.85f, 0.28f));
+                    if (beam != null)
+                    {
+                        room.puzzleBeams.Add(beam);
+                        if (room.cleared) beam.BeginDissipate(0.85f);
+                    }
+                }
             }
             ShowBanner($"Đã thắp sáng Ấn Phong Cổ ({lit}/3)!", 2.5f);
         }
@@ -717,11 +988,22 @@ namespace AbyssGame
         private void MarkRoomCleared(DungeonRoomRuntime room)
         {
             room.cleared = true;
+            CoopDungeonSync.Instance?.HostBroadcastRoomCleared(room.index);
             if (room.entryGate != null) room.entryGate.SetOpen(true);
             if (room.exitGate != null) room.exitGate.SetOpen(true);
             if (room.sideGate != null) room.sideGate.SetOpen(true);
             if (room.rewardChest != null) room.rewardChest.UnlockChest();
             if (room.bonusChest != null) room.bonusChest.UnlockChest();
+
+            if (room.puzzleBeams.Count > 0)
+            {
+                for (int b = 0; b < room.puzzleBeams.Count; b++)
+                {
+                    if (room.puzzleBeams[b] != null)
+                        room.puzzleBeams[b].BeginDissipate(0.55f);
+                }
+                room.puzzleBeams.Clear();
+            }
 
             // Reveal adjacent connected rooms on minimap Fog-of-War
             for (int i = 0; i < Rooms.Count; i++)
@@ -772,6 +1054,7 @@ namespace AbyssGame
         {
             if (RunFinished) return;
             RunFinished = true;
+            CoopDungeonSync.Instance?.HostBroadcastRunFinished(victory);
 
             var dir = AbyssDirectorAI.Instance;
             int clearedCount = 0;
@@ -901,9 +1184,13 @@ namespace AbyssGame
                     }
                     else if (cn == "GothicColonnade")
                     {
-                        var lights = ch.GetComponentsInChildren<Light>(true);
-                        for (int l = 0; l < lights.Length; l++)
-                            lights[l].enabled = near;
+                        var lights = Rooms[i].cachedColonnadeLights;
+                        if (lights != null)
+                        {
+                            for (int l = 0; l < lights.Length; l++)
+                                if (lights[l] != null && lights[l].enabled != near)
+                                    lights[l].enabled = near;
+                        }
                     }
                 }
             }

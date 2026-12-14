@@ -576,18 +576,9 @@ namespace AbyssGame
                     _sparkRenderers[i].SetPropertyBlock(_mpb);
             }
 
-            _ringActive = rules.enableShockwaveRings || heavyOrCrit;
+            _ringActive = false;
             if (_ring != null)
-            {
-                _ring.gameObject.SetActive(_ringActive);
-                if (_ringActive)
-                {
-                    _ring.localPosition = Vector3.zero;
-                    _ring.localScale = Vector3.one * 0.2f;
-                    if (_ringRenderer != null)
-                        _ringRenderer.SetPropertyBlock(_mpb);
-                }
-            }
+                _ring.gameObject.SetActive(false);
 
             if (_flash != null)
             {

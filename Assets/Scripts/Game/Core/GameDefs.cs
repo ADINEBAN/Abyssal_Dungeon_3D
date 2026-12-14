@@ -120,7 +120,7 @@ namespace AbyssGame
                 id = 0, name = "Knight", role = Role.Tank, roleText = "Đỡ đòn / Đấu sĩ",
                 desc = "Tập trung vào phòng thủ, chống chịu và bảo vệ đồng đội.",
                 hp = 1100, mana = 200, atk = 80, def = 60, atkSpeed = 1.0f, crit = 0.10f, moveSpeed = 5.2f,
-                weapon = WeaponKind.SwordShield, model = ModelKind.Paladin, color = new Color(0.3f, 0.65f, 1f), ranged = false, attackRange = 2.6f,
+                weapon = WeaponKind.SwordShield, model = ModelKind.Paladin, color = new Color(0.3f, 0.65f, 1f), ranged = false, attackRange = 2.35f,
                 builds = new[] { "Iron Vanguard", "Radiant Paladin", "Dark Knight" },
                 buildDesc = new[]
                 {
@@ -131,7 +131,7 @@ namespace AbyssGame
                 passive = "Kiên cường: giảm 10% sát thương nhận vào.",
                 skills = new[]
                 {
-                    new SkillDef { name = "Shield Bash", desc = "Đập khiên làm choáng kẻ địch phía trước.", kind = SkillKind.MeleeArc, cooldown = 5, mana = 15, power = 1.6f, radius = 3.2f, arc = 110, status = StatusType.Stun, statusDur = 1.2f, useCastAnim = false, color = steel },
+                    new SkillDef { name = "Shield Bash", desc = "Đập khiên làm choáng kẻ địch phía trước.", kind = SkillKind.MeleeArc, cooldown = 5, mana = 15, power = 1.6f, radius = 2.8f, arc = 110, status = StatusType.Stun, statusDur = 1.2f, useCastAnim = false, color = steel },
                     new SkillDef { name = "Iron Guard", desc = "Tạo khiên bằng 30% HP và tăng phòng thủ.", kind = SkillKind.ShieldSelf, cooldown = 12, mana = 20, power = 0.30f, selfStatus = StatusType.DefUp, selfStatusDur = 6, color = steel },
                     new SkillDef { name = "Taunt", desc = "Khiêu khích quái xung quanh tấn công mình.", kind = SkillKind.Taunt, cooldown = 10, mana = 15, radius = 10, statusDur = 4, selfStatus = StatusType.DefUp, selfStatusDur = 4, color = gold },
                     new SkillDef { name = "Judgement", desc = "Bổ xuống mặt đất gây sát thương lớn và choáng.", kind = SkillKind.SelfAoE, cooldown = 24, mana = 40, power = 3.2f, radius = 5.5f, status = StatusType.Stun, statusDur = 1.5f, ultimate = true, color = holy }
@@ -142,7 +142,7 @@ namespace AbyssGame
                 id = 1, name = "Guardian", role = Role.Tank, roleText = "Đỡ đòn / Hỗ trợ",
                 desc = "Tạo khiên, giảm sát thương và bảo vệ đồng đội.",
                 hp = 1250, mana = 220, atk = 60, def = 75, atkSpeed = 0.9f, crit = 0.05f, moveSpeed = 5.0f,
-                weapon = WeaponKind.TowerShield, model = ModelKind.Paladin, color = new Color(0.9f, 0.73f, 0.32f), ranged = false, attackRange = 2.6f,
+                weapon = WeaponKind.TowerShield, model = ModelKind.Paladin, color = new Color(0.9f, 0.73f, 0.32f), ranged = false, attackRange = 2.35f,
                 builds = new[] { "Immortal Bastion", "Thorns Templar", "Valkyrie Aegis" },
                 buildDesc = new[]
                 {
@@ -153,7 +153,7 @@ namespace AbyssGame
                 passive = "Hộ vệ: đồng minh gần bạn nhận ít hơn 8% sát thương.",
                 skills = new[]
                 {
-                    new SkillDef { name = "Shield Wave", desc = "Sóng khiên làm chậm kẻ địch.", kind = SkillKind.MeleeArc, cooldown = 5, mana = 12, power = 1.3f, radius = 4.5f, arc = 150, status = StatusType.Slow, statusDur = 2.5f, statusPower = 0.4f, useCastAnim = false, color = gold },
+                    new SkillDef { name = "Shield Wave", desc = "Sóng khiên làm chậm kẻ địch.", kind = SkillKind.MeleeArc, cooldown = 5, mana = 12, power = 1.3f, radius = 3.4f, arc = 140, status = StatusType.Slow, statusDur = 2.5f, statusPower = 0.4f, useCastAnim = false, color = gold },
                     new SkillDef { name = "Sanctuary", desc = "Tạo khiên 18% HP cho cả đội.", kind = SkillKind.ShieldAll, cooldown = 14, mana = 30, power = 0.18f, radius = 14, color = gold },
                     new SkillDef { name = "Aegis", desc = "Tăng mạnh phòng thủ cho cả đội.", kind = SkillKind.BuffAll, cooldown = 16, mana = 25, radius = 14, status = StatusType.DefUp, statusDur = 7, color = steel },
                     new SkillDef { name = "Citadel", desc = "Khiêu khích + khiên 50% HP.", kind = SkillKind.Taunt, cooldown = 26, mana = 40, radius = 12, statusDur = 6, power = 0.5f, ultimate = true, selfStatus = StatusType.DefUp, selfStatusDur = 6, color = holy }
@@ -164,7 +164,7 @@ namespace AbyssGame
                 id = 2, name = "Berserker", role = Role.MeleeDPS, roleText = "DPS cận chiến / Đấu sĩ",
                 desc = "Càng mất máu càng mạnh, thiên về lối chơi mạo hiểm.",
                 hp = 900, mana = 120, atk = 115, def = 30, atkSpeed = 1.2f, crit = 0.2f, moveSpeed = 5.6f,
-                weapon = WeaponKind.GreatSword, model = ModelKind.Vanguard, color = new Color(0.85f, 0.2f, 0.15f), ranged = false, attackRange = 2.9f,
+                weapon = WeaponKind.GreatSword, model = ModelKind.Vanguard, color = new Color(0.85f, 0.2f, 0.15f), ranged = false, attackRange = 2.65f,
                 builds = new[] { "Blood Frenzy", "Titan Juggernaut", "Crimson Whirlwind" },
                 buildDesc = new[]
                 {
@@ -175,10 +175,10 @@ namespace AbyssGame
                 passive = "Cuồng nộ: sát thương tăng tới +60% khi HP thấp.",
                 skills = new[]
                 {
-                    new SkillDef { name = "Cleave", desc = "Chém vòng cung rộng.", kind = SkillKind.MeleeArc, cooldown = 4, mana = 10, power = 1.8f, radius = 3.6f, arc = 200, useCastAnim = false, color = blood },
+                    new SkillDef { name = "Cleave", desc = "Chém vòng cung rộng.", kind = SkillKind.MeleeArc, cooldown = 4, mana = 10, power = 1.8f, radius = 3.2f, arc = 185, useCastAnim = false, color = blood },
                     new SkillDef { name = "Bloodlust", desc = "Cuồng huyết: +40% tấn công, hút máu 15%.", kind = SkillKind.BuffSelf, cooldown = 14, mana = 20, status = StatusType.Rage, statusDur = 7, color = blood },
                     new SkillDef { name = "War Cry", desc = "Tăng tấn công cả đội.", kind = SkillKind.BuffAll, cooldown = 15, mana = 20, radius = 14, status = StatusType.AtkUp, statusDur = 7, color = chi },
-                    new SkillDef { name = "Ragnarok", desc = "Xoáy kiếm hủy diệt xung quanh.", kind = SkillKind.SelfAoE, cooldown = 24, mana = 40, power = 4.2f, radius = 6, status = StatusType.Stun, statusDur = 1f, ultimate = true, useCastAnim = false, color = blood }
+                    new SkillDef { name = "Ragnarok", desc = "Xoáy kiếm hủy diệt xung quanh.", kind = SkillKind.SelfAoE, cooldown = 24, mana = 40, power = 4.2f, radius = 4.6f, status = StatusType.Stun, statusDur = 1f, ultimate = true, useCastAnim = false, color = blood }
                 }
             };
             Classes[3] = new ClassDef
@@ -186,7 +186,7 @@ namespace AbyssGame
                 id = 3, name = "Assassin", role = Role.MeleeDPS, roleText = "DPS bùng nổ / Cơ động",
                 desc = "Áp sát, gây sát thương chí mạng và kết liễu mục tiêu.",
                 hp = 720, mana = 160, atk = 105, def = 22, atkSpeed = 1.6f, crit = 0.35f, moveSpeed = 6.6f,
-                weapon = WeaponKind.Daggers, model = ModelKind.Kachujin, color = new Color(0.7f, 0.3f, 0.85f), ranged = false, attackRange = 2.4f,
+                weapon = WeaponKind.Daggers, model = ModelKind.Kachujin, color = new Color(0.7f, 0.3f, 0.85f), ranged = false, attackRange = 2.1f,
                 builds = new[] { "Nightblade", "Phantom Dancer", "Venom Alchemist" },
                 buildDesc = new[]
                 {
@@ -197,10 +197,10 @@ namespace AbyssGame
                 passive = "Kết liễu: +50% sát thương lên mục tiêu dưới 30% HP.",
                 skills = new[]
                 {
-                    new SkillDef { name = "Backstab", desc = "Đâm hiểm hóc, sát thương rất cao.", kind = SkillKind.MeleeArc, cooldown = 5, mana = 15, power = 2.6f, radius = 2.8f, arc = 70, useCastAnim = false, color = dark },
-                    new SkillDef { name = "Shadow Step", desc = "Lướt xuyên kẻ địch, bất tử ngắn.", kind = SkillKind.Dash, cooldown = 7, mana = 15, power = 1.3f, range = 9, radius = 2f, useCastAnim = false, color = dark },
-                    new SkillDef { name = "Venom", desc = "Tẩm độc gây sát thương theo thời gian.", kind = SkillKind.MeleeArc, cooldown = 8, mana = 15, power = 0.9f, radius = 3f, arc = 120, status = StatusType.Poison, statusDur = 6, statusPower = 0.35f, useCastAnim = false, color = nature },
-                    new SkillDef { name = "Death Blossom", desc = "Vũ điệu tử thần quanh bản thân.", kind = SkillKind.SelfAoE, cooldown = 22, mana = 35, power = 3.8f, radius = 4.5f, ultimate = true, useCastAnim = false, color = dark }
+                    new SkillDef { name = "Backstab", desc = "Đâm hiểm hóc, sát thương rất cao.", kind = SkillKind.MeleeArc, cooldown = 5, mana = 15, power = 2.6f, radius = 2.4f, arc = 75, useCastAnim = false, color = dark },
+                    new SkillDef { name = "Shadow Step", desc = "Lướt xuyên kẻ địch, bất tử ngắn.", kind = SkillKind.Dash, cooldown = 7, mana = 15, power = 1.3f, range = 6.5f, radius = 1.8f, useCastAnim = false, color = dark },
+                    new SkillDef { name = "Venom", desc = "Tẩm độc gây sát thương theo thời gian.", kind = SkillKind.MeleeArc, cooldown = 8, mana = 15, power = 0.9f, radius = 2.5f, arc = 115, status = StatusType.Poison, statusDur = 6, statusPower = 0.35f, useCastAnim = false, color = nature },
+                    new SkillDef { name = "Death Blossom", desc = "Vũ điệu tử thần quanh bản thân.", kind = SkillKind.SelfAoE, cooldown = 22, mana = 35, power = 3.8f, radius = 3.6f, ultimate = true, useCastAnim = false, color = dark }
                 }
             };
             Classes[4] = new ClassDef
@@ -252,7 +252,7 @@ namespace AbyssGame
                 id = 6, name = "Warlock", role = Role.RangedDPS, roleText = "DOT / Debuff / Triệu hồi",
                 desc = "Gây sát thương theo thời gian, nguyền rủa và triệu hồi.",
                 hp = 700, mana = 450, atk = 95, def = 20, atkSpeed = 1.0f, crit = 0.1f, moveSpeed = 5.2f,
-                weapon = WeaponKind.Wand, model = ModelKind.Vanguard, color = new Color(0.6f, 0.18f, 0.95f), ranged = true, attackRange = 15f,
+                weapon = WeaponKind.Wand, model = ModelKind.Vanguard, color = new Color(0.6f, 0.18f, 0.95f), ranged = false, attackRange = 2.45f,
                 builds = new[] { "Affliction Reaper", "Demonologist", "Soul Harvester" },
                 buildDesc = new[]
                 {
@@ -263,10 +263,10 @@ namespace AbyssGame
                 passive = "Hút hồn: đòn đánh thường hồi 4% sát thương thành máu.",
                 skills = new[]
                 {
-                    new SkillDef { name = "Soul Bolt", desc = "Tia linh hồn hút máu.", kind = SkillKind.Projectile, cooldown = 3, mana = 15, power = 1.6f, range = 20, color = dark },
-                    new SkillDef { name = "Curse", desc = "Nguyền rủa: tăng 25% sát thương nhận vào + độc.", kind = SkillKind.GroundAoE, cooldown = 9, mana = 25, power = 0.6f, radius = 4.5f, range = 15, status = StatusType.Curse, statusDur = 7, statusPower = 0.25f, color = dark },
+                    new SkillDef { name = "Soul Bolt", desc = "Tia linh hồn hút máu.", kind = SkillKind.Projectile, cooldown = 3, mana = 15, power = 1.6f, range = 11, color = dark },
+                    new SkillDef { name = "Curse", desc = "Nguyền rủa: tăng 25% sát thương nhận vào + độc.", kind = SkillKind.GroundAoE, cooldown = 9, mana = 25, power = 0.6f, radius = 3.8f, range = 9, status = StatusType.Curse, statusDur = 7, statusPower = 0.25f, color = dark },
                     new SkillDef { name = "Soul Minion", desc = "Triệu hồi tiểu quỷ chiến đấu 20 giây.", kind = SkillKind.Summon, cooldown = 18, mana = 35, power = 0.5f, statusDur = 20, color = dark },
-                    new SkillDef { name = "Cataclysm", desc = "Đại hồng thủy hắc ám thiêu đốt.", kind = SkillKind.GroundAoE, cooldown = 26, mana = 60, power = 3.8f, radius = 6.5f, range = 16, status = StatusType.Burn, statusDur = 5, statusPower = 0.35f, ultimate = true, color = dark }
+                    new SkillDef { name = "Cataclysm", desc = "Đại hồng thủy hắc ám thiêu đốt.", kind = SkillKind.GroundAoE, cooldown = 26, mana = 60, power = 3.8f, radius = 5.0f, range = 10, status = StatusType.Burn, statusDur = 5, statusPower = 0.35f, ultimate = true, color = dark }
                 }
             };
             Classes[7] = new ClassDef
@@ -274,7 +274,7 @@ namespace AbyssGame
                 id = 7, name = "Monk", role = Role.Hybrid, roleText = "DPS cận chiến / Hỗ trợ",
                 desc = "Đánh nhanh, cơ động và có khả năng hỗ trợ đồng đội.",
                 hp = 850, mana = 250, atk = 90, def = 35, atkSpeed = 1.8f, crit = 0.2f, moveSpeed = 6.4f,
-                weapon = WeaponKind.Fists, model = ModelKind.Kachujin, color = new Color(1f, 0.65f, 0.2f), ranged = false, attackRange = 2.4f,
+                weapon = WeaponKind.Fists, model = ModelKind.Kachujin, color = new Color(1f, 0.65f, 0.2f), ranged = false, attackRange = 2.1f,
                 builds = new[] { "Windwalker", "Mistweaver", "Dragon Fist" },
                 buildDesc = new[]
                 {
@@ -285,10 +285,10 @@ namespace AbyssGame
                 passive = "Nội công: mỗi đòn đánh hồi 4 mana.",
                 skills = new[]
                 {
-                    new SkillDef { name = "Flurry", desc = "Liên hoàn quyền 3 đòn.", kind = SkillKind.MeleeArc, cooldown = 4, mana = 10, power = 0.75f, radius = 3f, arc = 120, count = 3, useCastAnim = false, color = chi },
+                    new SkillDef { name = "Flurry", desc = "Liên hoàn quyền 3 đòn.", kind = SkillKind.MeleeArc, cooldown = 4, mana = 10, power = 0.75f, radius = 2.5f, arc = 115, count = 3, useCastAnim = false, color = chi },
                     new SkillDef { name = "Zen Mend", desc = "Hồi máu và hồi phục cho cả đội.", kind = SkillKind.HealAll, cooldown = 12, mana = 30, power = 1.4f, radius = 14, status = StatusType.Regen, statusDur = 5, color = nature },
-                    new SkillDef { name = "Palm Strike", desc = "Chưởng làm choáng và đẩy lùi.", kind = SkillKind.MeleeArc, cooldown = 8, mana = 15, power = 2.1f, radius = 3.2f, arc = 90, status = StatusType.Stun, statusDur = 1.5f, useCastAnim = false, color = chi },
-                    new SkillDef { name = "Dragon Fist", desc = "Lao tới và tung quyền rồng.", kind = SkillKind.Dash, cooldown = 22, mana = 35, power = 3.6f, range = 8, radius = 4.5f, ultimate = true, useCastAnim = false, color = fire }
+                    new SkillDef { name = "Palm Strike", desc = "Chưởng làm choáng và đẩy lùi.", kind = SkillKind.MeleeArc, cooldown = 8, mana = 15, power = 2.1f, radius = 2.6f, arc = 90, status = StatusType.Stun, statusDur = 1.5f, useCastAnim = false, color = chi },
+                    new SkillDef { name = "Dragon Fist", desc = "Lao tới và tung quyền rồng.", kind = SkillKind.Dash, cooldown = 22, mana = 35, power = 3.6f, range = 6.2f, radius = 3.4f, ultimate = true, useCastAnim = false, color = fire }
                 }
             };
             Classes[8] = new ClassDef
@@ -318,7 +318,7 @@ namespace AbyssGame
                 id = 9, name = "Cleric", role = Role.Healer, roleText = "Hồi máu / Hỗ trợ",
                 desc = "Hồi máu, tạo khiên, giải hiệu ứng và hồi sinh đồng đội.",
                 hp = 900, mana = 500, atk = 60, def = 45, atkSpeed = 0.9f, crit = 0.05f, moveSpeed = 5.0f,
-                weapon = WeaponKind.Mace, model = ModelKind.Paladin, color = new Color(1f, 0.89f, 0.63f), ranged = true, attackRange = 14f,
+                weapon = WeaponKind.Mace, model = ModelKind.Paladin, color = new Color(1f, 0.89f, 0.63f), ranged = false, attackRange = 2.35f,
                 builds = new[] { "Divine Oracle", "Holy Inquisitor", "Lightbringer" },
                 buildDesc = new[]
                 {

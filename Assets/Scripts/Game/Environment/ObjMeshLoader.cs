@@ -16,10 +16,10 @@ namespace AbyssGame
         private static readonly Dictionary<string, GameObject> _prefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
         private static readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
         private static Mesh _quadMesh;
-        private static Mesh _gothicBrickWallStoneMesh;
-        private static Mesh _gothicBrickWallGoldMesh;
+        private static Mesh _gothicBrickWallInfillMesh;
+        private static Mesh _gothicBrickWallTrimStoneMesh;
+        private static Mesh _gothicBrickWallIronMesh;
         private static Mesh _gothicCathedralFloorStoneMesh;
-        private static Mesh _gothicCathedralFloorGoldMesh;
         private static Mesh _gothicOpenArchStoneMesh;
         private static Mesh _gothicOpenArchTrimMesh;
 
@@ -113,6 +113,37 @@ namespace AbyssGame
                 for (int i = 0; i < renderers.Length; i++)
                 {
                     Renderer r = renderers[i];
+
+                    // Upgrade legacy baked stone/floor atlas material slots in-memory to the new tileable Gothic Masonry PBR suite
+                    var sharedMats = r.sharedMaterials;
+                    if (sharedMats != null && sharedMats.Length > 0)
+                    {
+                        bool replacedSlot = false;
+                        for (int sm = 0; sm < sharedMats.Length; sm++)
+                        {
+                            Material smMat = sharedMats[sm];
+                            if (smMat == null) continue;
+                            string smName = smMat.name;
+                            if (smName.StartsWith("M_GothicStone", StringComparison.Ordinal))
+                            {
+                                sharedMats[sm] = PbrMaterialLibrary.GothicCutStone();
+                                replacedSlot = true;
+                            }
+                            else if (smName.StartsWith("M_CathedralFloor", StringComparison.Ordinal))
+                            {
+                                sharedMats[sm] = PbrMaterialLibrary.GothicBrickFloor();
+                                replacedSlot = true;
+                            }
+                            else if (smName.StartsWith("M_MossyRuins", StringComparison.Ordinal))
+                            {
+                                sharedMats[sm] = PbrMaterialLibrary.MossyGothicBrick();
+                                replacedSlot = true;
+                            }
+                        }
+                        if (replacedSlot)
+                            r.sharedMaterials = sharedMats;
+                    }
+
                     if (material != null)
                     {
                         Material existing = r.sharedMaterial;
@@ -212,9 +243,10 @@ namespace AbyssGame
         }
 
         /// <summary>
-        /// Spawns a 4.0m x 5.2m 3D Ornate Gothic Brick & Carved Relief Wall Panel (double-sided)
-        /// featuring staggered Gothic ashlar brickwork, molded plinth dado, fluted pilasters,
-        /// twin pointed Gothic blind-arch ribs, corbelled crown cornice, and bronze-gold relief medallions.
+        /// Spawns a 4.0m x 5.2m 3D Ancient Gothic Brick Wall Panel featuring 3 separate PBR material layers:
+        /// 1. Recessed weathered Gothic brick masonry infill (human-scale brick courses).
+        /// 2. Dressed cut-stone plinth dado, engaged buttress pilasters, true angled pointed ogive blind arch & corbelled crown cornice.
+        /// 3. Subtle forged wrought-iron tie-bands, pilaster studs, and pointed apex iron finial.
         /// </summary>
         private static GameObject SpawnOrnateGothicBrickWall(
             Transform parent,
@@ -233,11 +265,16 @@ namespace AbyssGame
             root.transform.localRotation = localRot;
             root.transform.localScale = localScale;
 
-            Material stoneMat = wallMat != null ? wallMat : PbrMaterialLibrary.GothicStone();
+            Material brickMat = wallMat != null ? wallMat : PbrMaterialLibrary.GothicBrickWall();
+            Color baseTint = brickMat.HasProperty("_BaseColor") ? brickMat.GetColor("_BaseColor") : brickMat.color;
+            Color trimTint = Color.Lerp(baseTint, new Color(0.96f, 0.95f, 0.97f, 1f), 0.28f);
+            trimTint.a = 1f;
+            Material cutStoneMat = PbrMaterialLibrary.GothicCutStone(trimTint);
             Material ironTrimMat = PbrMaterialLibrary.WroughtIron();
 
-            CreateMeshChild("GothicBrickMasonry", root.transform, _gothicBrickWallStoneMesh, stoneMat, false);
-            CreateMeshChild("GothicReliefTrim", root.transform, _gothicBrickWallGoldMesh, ironTrimMat, false);
+            CreateMeshChild("GothicBrickInfill", root.transform, _gothicBrickWallInfillMesh, brickMat, false);
+            CreateMeshChild("GothicCutStoneTrim", root.transform, _gothicBrickWallTrimStoneMesh, cutStoneMat, false);
+            CreateMeshChild("GothicWroughtIron", root.transform, _gothicBrickWallIronMesh, ironTrimMat, false);
 
             if (addBoxCollider)
             {
@@ -250,7 +287,8 @@ namespace AbyssGame
         }
 
         /// <summary>
-        /// Spawns a 100% open, pass-through 3D Gothic Pointed Cathedral Archway (zero grates/bars blocking heroes or doors).
+        /// Spawns a 100% open, pass-through 3D Gothic Pointed Cathedral Archway with true angled ogive stone voussoirs,
+        /// protruding apex keystone, molded stone jambs, and forged wrought-iron inner rib.
         /// </summary>
         private static GameObject SpawnOrnateGothicOpenArch(
             string name,
@@ -264,40 +302,80 @@ namespace AbyssGame
         {
             if (_gothicOpenArchStoneMesh == null || _gothicOpenArchTrimMesh == null)
             {
-                var sV = new List<Vector3>(256);
-                var sUV = new List<Vector2>(256);
-                var sN = new List<Vector3>(256);
-                var sT = new List<int>(512);
+                var sV = new List<Vector3>(512);
+                var sUV = new List<Vector2>(512);
+                var sN = new List<Vector3>(512);
+                var sT = new List<int>(1024);
 
-                var tV = new List<Vector3>(128);
-                var tUV = new List<Vector2>(128);
-                var tN = new List<Vector3>(128);
-                var tT = new List<int>(256);
+                var tV = new List<Vector3>(256);
+                var tUV = new List<Vector2>(256);
+                var tN = new List<Vector3>(256);
+                var tT = new List<int>(512);
 
-                // Left & Right Heavy Gothic Jamb Pillars (4.0m nominal span, clear 3.0m opening)
+                // Monumental Gothic Jamb Columns (4.0m nominal span, wide 3.0m clear opening)
+                float springerY = 3.58f;
+                float archHalfW = 1.66f;
+                float apexY = 5.04f;
+                float archH = apexY - springerY;
+                float arcR = (archHalfW * archHalfW + archH * archH) / (2f * archHalfW);
+                float arcCenterX = archHalfW - arcR;
+                float thetaMax = Mathf.Atan2(archH, arcR - archHalfW);
+                int segs = 7;
+                float segArcLen = (arcR * thetaMax) / segs;
+
                 for (int side = -1; side <= 1; side += 2)
                 {
                     float jx = side * 1.76f;
-                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx, 0.32f, 0f), new Vector3(0.58f, 0.64f, 0.74f), 0.42f);
-                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx, 2.15f, 0f), new Vector3(0.46f, 3.30f, 0.62f), 0.42f);
-                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx, 3.88f, 0f), new Vector3(0.58f, 0.22f, 0.72f), 0.42f);
-                    AppendBoxUvScaled(tV, tUV, tN, tT, new Vector3(jx, 3.74f, 0f), new Vector3(0.52f, 0.06f, 0.66f), 0.5f);
+                    // Stepped plinth base, tall engaged shaft, inner colonnette, and springer capital
+                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx, 0.34f, 0f), new Vector3(0.62f, 0.68f, 0.78f), 0.44f);
+                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx, 2.08f, 0f), new Vector3(0.48f, 2.86f, 0.64f), 0.44f);
+                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx - side * 0.22f, 2.08f, 0f), new Vector3(0.14f, 2.82f, 0.44f), 0.50f);
+                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(jx, 3.56f, 0f), new Vector3(0.62f, 0.24f, 0.78f), 0.44f);
+                    AppendBoxUvScaled(tV, tUV, tN, tT, new Vector3(jx, 3.41f, 0f), new Vector3(0.56f, 0.06f, 0.72f), 0.50f);
+                    AppendBoxUvScaled(tV, tUV, tN, tT, new Vector3(jx, 0.70f, 0f), new Vector3(0.56f, 0.06f, 0.72f), 0.50f);
 
-                    // Pointed Ogive Voussoir Arch Stones rising from y = 3.95m to apex y = 5.02m
-                    int segs = 5;
+                    // True two-centered Gothic Pointed Ogive Voussoirs curving smoothly to sharp apex
                     for (int s = 0; s < segs; s++)
                     {
-                        float tm = (s + 0.5f) / segs;
-                        float ax = side * Mathf.Lerp(1.66f, 0.16f, tm);
-                        float ay = Mathf.Lerp(4.02f, 4.98f, Mathf.Sin(tm * Mathf.PI * 0.5f));
-                        AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(ax, ay, 0f), new Vector3(0.42f, 0.34f, 0.60f), 0.45f);
-                        AppendBoxUvScaled(tV, tUV, tN, tT, new Vector3(ax, ay - 0.16f, 0f), new Vector3(0.38f, 0.06f, 0.64f), 0.5f);
+                        float th = ((s + 0.5f) / segs) * thetaMax;
+                        float radialX = arcCenterX + arcR * Mathf.Cos(th);
+                        float ax = side * radialX;
+                        float ay = springerY + arcR * Mathf.Sin(th);
+                        Quaternion q = Quaternion.Euler(0f, 0f, side * (th * Mathf.Rad2Deg));
+
+                        // Primary dressed stone voussoir block
+                        AppendRotatedBoxUvScaled(sV, sUV, sN, sT,
+                            new Vector3(ax, ay, 0f),
+                            new Vector3(0.36f, segArcLen * 1.16f, 0.64f),
+                            q, 0.46f);
+
+                        // Protruding outer stone hood-mould dripstone rib
+                        float outerR = arcR + 0.21f;
+                        float ox = side * (arcCenterX + outerR * Mathf.Cos(th));
+                        float oy = springerY + outerR * Mathf.Sin(th);
+                        AppendRotatedBoxUvScaled(sV, sUV, sN, sT,
+                            new Vector3(ox, oy, 0f),
+                            new Vector3(0.11f, segArcLen * 1.18f, 0.72f),
+                            q, 0.50f);
+
+                        // Recessed wrought-iron soffit band lining inner edge of pointed arch
+                        float innerR = arcR - 0.19f;
+                        float ix = side * (arcCenterX + innerR * Mathf.Cos(th));
+                        float iy = springerY + innerR * Mathf.Sin(th);
+                        AppendRotatedBoxUvScaled(tV, tUV, tN, tT,
+                            new Vector3(ix, iy, 0f),
+                            new Vector3(0.06f, segArcLen * 1.14f, 0.54f),
+                            q, 0.50f);
                     }
+
+                    // Solid spandrel masonry cheek filling upper outer corner above pointed arch
+                    AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(side * 1.62f, 4.78f, 0f), new Vector3(0.84f, 0.62f, 0.52f), 0.44f);
                 }
 
-                // Apex Keystone & Upper Spandrel Crown Lintel
-                AppendBoxUvScaled(tV, tUV, tN, tT, new Vector3(0f, 5.04f, 0f), new Vector3(0.38f, 0.44f, 0.68f), 0.5f);
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 5.12f, 0f), new Vector3(4.06f, 0.22f, 0.64f), 0.42f);
+                // Sculpted Protruding Apex Keystone, Crown Cornice Lintel & Iron Crest Boss
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 5.02f, 0f), new Vector3(0.42f, 0.52f, 0.74f), 0.46f);
+                AppendBoxUvScaled(tV, tUV, tN, tT, new Vector3(0f, 5.00f, 0f), new Vector3(0.22f, 0.26f, 0.78f), 0.50f);
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 5.20f, 0f), new Vector3(4.12f, 0.26f, 0.72f), 0.42f);
 
                 _gothicOpenArchStoneMesh = new Mesh { name = "OrnateGothicOpenArch_Stone" };
                 _gothicOpenArchStoneMesh.SetVertices(sV);
@@ -323,7 +401,7 @@ namespace AbyssGame
             float widthFactor = baseWidth / 4.0f;
             root.transform.localScale = new Vector3(localScale.x * widthFactor, localScale.y, localScale.z);
 
-            Material stoneMat = archMat != null ? archMat : PbrMaterialLibrary.GothicStone();
+            Material stoneMat = archMat != null ? archMat : PbrMaterialLibrary.GothicCutStone();
             Material ironMat = PbrMaterialLibrary.WroughtIron();
             CreateMeshChild("ArchStone", root.transform, _gothicOpenArchStoneMesh, stoneMat, false);
             CreateMeshChild("ArchIronTrim", root.transform, _gothicOpenArchTrimMesh, ironMat, false);
@@ -332,73 +410,131 @@ namespace AbyssGame
 
         private static void EnsureOrnateGothicBrickWallMeshes()
         {
-            if (_gothicBrickWallStoneMesh != null && _gothicBrickWallGoldMesh != null)
+            if (_gothicBrickWallInfillMesh != null && _gothicBrickWallTrimStoneMesh != null && _gothicBrickWallIronMesh != null)
                 return;
 
-            var sV = new List<Vector3>(256);
-            var sUV = new List<Vector2>(256);
-            var sN = new List<Vector3>(256);
-            var sT = new List<int>(512);
+            var bV = new List<Vector3>(256);
+            var bUV = new List<Vector2>(256);
+            var bN = new List<Vector3>(256);
+            var bT = new List<int>(512);
 
-            var gV = new List<Vector3>(64);
-            var gUV = new List<Vector2>(64);
-            var gN = new List<Vector3>(64);
-            var gT = new List<int>(128);
+            var sV = new List<Vector3>(512);
+            var sUV = new List<Vector2>(512);
+            var sN = new List<Vector3>(512);
+            var sT = new List<int>(1024);
 
-            // 1. Clean Monumental Ashlar Stone Masonry Backing Wall (4.0m wide x 5.2m tall, seamless UV tiling)
-            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 2.60f, 0f), new Vector3(4.00f, 5.20f, 0.36f), 0.36f);
+            var iV = new List<Vector3>(128);
+            var iUV = new List<Vector2>(128);
+            var iN = new List<Vector3>(128);
+            var iT = new List<int>(256);
 
-            // 2. Grounded Heavy Dungeon Stone Plinth Dado Base (y = 0..0.72m)
-            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 0.36f, 0.08f), new Vector3(4.02f, 0.72f, 0.44f), 0.38f);
-            AppendBoxUvScaled(gV, gUV, gN, gT, new Vector3(0f, 0.74f, 0.12f), new Vector3(4.02f, 0.06f, 0.42f), 0.50f);
+            // =====================================================================
+            // LAYER 1: GOTHIC BRICK MASONRY INFILL (uvPerMeter = 0.50 -> ~17x33cm authentic medieval bricks!)
+            // =====================================================================
+            // Single continuous brick masonry wall core (4.00m wide x 5.20m tall, front face cleanly at z = +0.02m, zero Z-fighting!)
+            AppendBoxUvScaled(bV, bUV, bN, bT, new Vector3(0f, 2.60f, 0.00f), new Vector3(4.00f, 5.20f, 0.32f), 0.50f);
 
-            // 3. Left & Right Bay Buttress Pilasters + Central Gothic Blind-Arch Lancet Relief
+            // =====================================================================
+            // LAYER 2: DRESSED GOTHIC CUT-STONE ARCHITECTURAL FRAMING (protrudes cleanly in front of brick at z = +0.02m)
+            // =====================================================================
+            // 2A. Heavy Stepped Cut-Stone Plinth Dado Base (+10cm) + Chamfered Sill Ledge (+15cm)
+            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 0.32f, 0.04f), new Vector3(4.02f, 0.64f, 0.44f), 0.44f);
+            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 0.69f, 0.06f), new Vector3(4.04f, 0.10f, 0.50f), 0.44f);
+
+            // 2B. Left & Right Engaged Gothic Buttress Pilasters (pedestal +18cm, shaft +12cm, capital +19cm)
             float[] pilasterXs = { -1.84f, 1.84f };
-            for (int i = 0; i < pilasterXs.Length; i++)
+            for (int p = 0; p < pilasterXs.Length; p++)
             {
-                float px = pilasterXs[i];
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(px, 2.60f, 0.12f), new Vector3(0.36f, 5.20f, 0.48f), 0.38f);
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(px, 4.56f, 0.16f), new Vector3(0.48f, 0.24f, 0.54f), 0.40f);
-                AppendBoxUvScaled(gV, gUV, gN, gT, new Vector3(px, 4.42f, 0.16f), new Vector3(0.42f, 0.06f, 0.52f), 0.50f);
+                float px = pilasterXs[p];
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(px, 0.40f, 0.06f), new Vector3(0.46f, 0.80f, 0.56f), 0.44f);
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(px, 2.66f, 0.04f), new Vector3(0.36f, 3.72f, 0.48f), 0.44f);
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(px, 4.64f, 0.07f), new Vector3(0.48f, 0.24f, 0.56f), 0.44f);
+                // Forged wrought-iron collars proudly wrapping pilaster shaft (+15cm)
+                AppendBoxUvScaled(iV, iUV, iN, iT, new Vector3(px, 4.46f, 0.05f), new Vector3(0.42f, 0.06f, 0.52f), 0.50f);
+                AppendBoxUvScaled(iV, iUV, iN, iT, new Vector3(px, 3.16f, 0.05f), new Vector3(0.40f, 0.06f, 0.52f), 0.50f);
             }
 
-            // Twin Pointed Blind-Arch Moulded Stone Ribs on Front Wall Face (authentic Gothic cathedral relief)
-            float[] mullionXs = { -0.92f, 0.0f, 0.92f };
-            for (int m = 0; m < mullionXs.Length; m++)
+            // 2C. Broad Gothic Pointed Ogive Blind-Arch Rib framing the brick bay (y = 3.16m springer -> y = 4.48m sharp apex!)
+            float bSpringY = 3.16f;
+            float bHalfW = 1.54f;
+            float bApexY = 4.48f;
+            float bArchH = bApexY - bSpringY;
+            float bR = (bHalfW * bHalfW + bArchH * bArchH) / (2f * bHalfW);
+            float bCx = bHalfW - bR;
+            float bThetaMax = Mathf.Atan2(bArchH, bR - bHalfW);
+            int bSegs = 6;
+            float bSegLen = (bR * bThetaMax) / bSegs;
+
+            for (int side = -1; side <= 1; side += 2)
             {
-                float mx = mullionXs[m];
-                float mw = (m == 1) ? 0.18f : 0.13f;
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(mx, 2.35f, 0.14f), new Vector3(mw, 3.20f, 0.22f), 0.42f);
+                // Engaged inner arch-jamb shaft rising cleanly from plinth sill to springer capital
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(side * 1.56f, 1.95f, 0.16f), new Vector3(0.20f, 2.42f, 0.16f), 0.46f);
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(side * 1.56f, 3.16f, 0.18f), new Vector3(0.28f, 0.14f, 0.20f), 0.46f);
+
+                // Angled pointed-arch stone voussoirs (+9cm proud of brick) + outer dripstone hood-mould (+12cm proud)
+                for (int s = 0; s < bSegs; s++)
+                {
+                    float th = ((s + 0.5f) / bSegs) * bThetaMax;
+                    float ax = side * (bCx + bR * Mathf.Cos(th));
+                    float ay = bSpringY + bR * Mathf.Sin(th);
+                    Quaternion q = Quaternion.Euler(0f, 0f, side * (th * Mathf.Rad2Deg));
+
+                    AppendRotatedBoxUvScaled(sV, sUV, sN, sT,
+                        new Vector3(ax, ay, 0.16f),
+                        new Vector3(0.24f, bSegLen * 1.18f, 0.18f),
+                        q, 0.48f);
+
+                    float hr = bR + 0.15f;
+                    float hx = side * (bCx + hr * Mathf.Cos(th));
+                    float hy = bSpringY + hr * Mathf.Sin(th);
+                    AppendRotatedBoxUvScaled(sV, sUV, sN, sT,
+                        new Vector3(hx, hy, 0.19f),
+                        new Vector3(0.08f, bSegLen * 1.20f, 0.18f),
+                        q, 0.50f);
+                }
             }
-            // Pointed blind-arch voussoir lintels spanning the twin bays (y = 3.95..4.48m)
-            for (int bay = -1; bay <= 1; bay += 2)
+
+            // Sculpted Cut-Stone Apex Keystone at Pointed Arch Crown (+14cm proud)
+            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 4.52f, 0.19f), new Vector3(0.32f, 0.36f, 0.22f), 0.48f);
+
+            // 2D. Projecting Corbelled Gothic Crown Cornice (+20cm proud) & Carved Corbel Brackets (+17cm proud)
+            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 4.98f, 0.08f), new Vector3(4.06f, 0.44f, 0.56f), 0.42f);
+            float[] corbelXs = { -1.06f, 0.0f, 1.06f };
+            for (int c = 0; c < corbelXs.Length; c++)
             {
-                float bx = bay * 0.92f;
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(bx - 0.36f, 4.18f, 0.14f), new Vector3(0.46f, 0.20f, 0.22f), 0.45f);
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(bx + 0.36f, 4.18f, 0.14f), new Vector3(0.46f, 0.20f, 0.22f), 0.45f);
-                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(bx, 4.38f, 0.15f), new Vector3(0.44f, 0.22f, 0.24f), 0.45f);
-                AppendBoxUvScaled(gV, gUV, gN, gT, new Vector3(bx, 4.38f, 0.20f), new Vector3(0.16f, 0.18f, 0.16f), 0.50f);
+                AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(corbelXs[c], 4.68f, 0.22f), new Vector3(0.22f, 0.22f, 0.22f), 0.48f);
             }
 
-            // 4. Clean Architectural Crown Cornice Lintel (y = 4.82m .. 5.20m) & Subtle Wrought-Iron Tie Band
-            AppendBoxUvScaled(sV, sUV, sN, sT, new Vector3(0f, 4.98f, 0.14f), new Vector3(4.04f, 0.42f, 0.52f), 0.38f);
-            AppendBoxUvScaled(gV, gUV, gN, gT, new Vector3(0f, 4.74f, 0.16f), new Vector3(4.02f, 0.06f, 0.46f), 0.50f);
+            // =====================================================================
+            // LAYER 3: WROUGHT-IRON CATHEDRAL ACCENTS (tie-bands & keystone crest)
+            // =====================================================================
+            AppendBoxUvScaled(iV, iUV, iN, iT, new Vector3(0f, 0.76f, 0.18f), new Vector3(3.38f, 0.05f, 0.12f), 0.50f);
+            AppendBoxUvScaled(iV, iUV, iN, iT, new Vector3(0f, 4.75f, 0.09f), new Vector3(4.02f, 0.05f, 0.48f), 0.50f);
+            AppendBoxUvScaled(iV, iUV, iN, iT, new Vector3(0f, 4.52f, 0.26f), new Vector3(0.14f, 0.20f, 0.10f), 0.50f);
 
-            _gothicBrickWallStoneMesh = new Mesh { name = "OrnateGothicBrickWall_Stone" };
-            _gothicBrickWallStoneMesh.SetVertices(sV);
-            _gothicBrickWallStoneMesh.SetUVs(0, sUV);
-            _gothicBrickWallStoneMesh.SetNormals(sN);
-            _gothicBrickWallStoneMesh.SetTriangles(sT, 0);
-            _gothicBrickWallStoneMesh.RecalculateBounds();
-            _gothicBrickWallStoneMesh.RecalculateTangents();
+            _gothicBrickWallInfillMesh = new Mesh { name = "OrnateGothicBrickWall_Infill" };
+            _gothicBrickWallInfillMesh.SetVertices(bV);
+            _gothicBrickWallInfillMesh.SetUVs(0, bUV);
+            _gothicBrickWallInfillMesh.SetNormals(bN);
+            _gothicBrickWallInfillMesh.SetTriangles(bT, 0);
+            _gothicBrickWallInfillMesh.RecalculateBounds();
+            _gothicBrickWallInfillMesh.RecalculateTangents();
 
-            _gothicBrickWallGoldMesh = new Mesh { name = "OrnateGothicBrickWall_GoldTrim" };
-            _gothicBrickWallGoldMesh.SetVertices(gV);
-            _gothicBrickWallGoldMesh.SetUVs(0, gUV);
-            _gothicBrickWallGoldMesh.SetNormals(gN);
-            _gothicBrickWallGoldMesh.SetTriangles(gT, 0);
-            _gothicBrickWallGoldMesh.RecalculateBounds();
-            _gothicBrickWallGoldMesh.RecalculateTangents();
+            _gothicBrickWallTrimStoneMesh = new Mesh { name = "OrnateGothicBrickWall_CutStone" };
+            _gothicBrickWallTrimStoneMesh.SetVertices(sV);
+            _gothicBrickWallTrimStoneMesh.SetUVs(0, sUV);
+            _gothicBrickWallTrimStoneMesh.SetNormals(sN);
+            _gothicBrickWallTrimStoneMesh.SetTriangles(sT, 0);
+            _gothicBrickWallTrimStoneMesh.RecalculateBounds();
+            _gothicBrickWallTrimStoneMesh.RecalculateTangents();
+
+            _gothicBrickWallIronMesh = new Mesh { name = "OrnateGothicBrickWall_Iron" };
+            _gothicBrickWallIronMesh.SetVertices(iV);
+            _gothicBrickWallIronMesh.SetUVs(0, iUV);
+            _gothicBrickWallIronMesh.SetNormals(iN);
+            _gothicBrickWallIronMesh.SetTriangles(iT, 0);
+            _gothicBrickWallIronMesh.RecalculateBounds();
+            _gothicBrickWallIronMesh.RecalculateTangents();
         }
 
         /// <summary>
@@ -440,21 +576,13 @@ namespace AbyssGame
             if (_gothicCathedralFloorStoneMesh != null)
                 return;
 
-            var sV = new List<Vector3>(128);
-            var sUV = new List<Vector2>(128);
-            var sN = new List<Vector3>(128);
-            var sT = new List<int>(256);
+            var sV = new List<Vector3>(32);
+            var sUV = new List<Vector2>(32);
+            var sN = new List<Vector3>(32);
+            var sT = new List<int>(64);
 
-            // Tight seamless Cathedral Flagstone slabs (flush near y = 0.0m, subtle stone joints instead of stark black grid lines)
-            AppendFloorSlabBox(sV, sUV, sN, sT, new Vector3(0f, -0.056f, 0f), new Vector3(4.00f, 0.09f, 4.00f));
-            for (int qx = -1; qx <= 1; qx += 2)
-            {
-                for (int qz = -1; qz <= 1; qz += 2)
-                {
-                    Vector3 qc = new Vector3(qx * 0.996f, -0.012f, qz * 0.996f);
-                    AppendFloorSlabBox(sV, sUV, sN, sT, qc, new Vector3(1.984f, 0.024f, 1.984f));
-                }
-            }
+            // Seamless flush 4.0m x 4.0m Gothic stone-brick floor slab (integer 2x2 UV repeat -> authentic 50cm x 25cm cathedral pavers, zero artificial 2m grid gaps!)
+            AppendFloorSlabBox(sV, sUV, sN, sT, new Vector3(0f, -0.045f, 0f), new Vector3(4.00f, 0.09f, 4.00f), 2.0f);
 
             _gothicCathedralFloorStoneMesh = new Mesh { name = "OrnateGothicCathedralFloor_Stone" };
             _gothicCathedralFloorStoneMesh.SetVertices(sV);
@@ -463,12 +591,11 @@ namespace AbyssGame
             _gothicCathedralFloorStoneMesh.SetTriangles(sT, 0);
             _gothicCathedralFloorStoneMesh.RecalculateBounds();
             _gothicCathedralFloorStoneMesh.RecalculateTangents();
-            _gothicCathedralFloorGoldMesh = _gothicCathedralFloorStoneMesh;
         }
 
         /// <summary>
-        /// Appends a 5-face raised floor slab box (+Y top and 4 beveled vertical sides) with world-aligned 0..1 planar UVs
-        /// mapped across the 4m x 4m tile so T_CathedralFloor_Albedo & Normal align seamlessly with the 3D geometry.
+        /// Appends a 5-face flush floor slab box (+Y top and 4 vertical edges) with seamless integer-tiled planar UVs
+        /// mapped across the 4m x 4m tile so T_GothicBrickFloor_Albedo & Normal tile invisibly between adjacent rooms/corridors.
         /// </summary>
         private static void AppendFloorSlabBox(
             List<Vector3> verts,
@@ -476,7 +603,8 @@ namespace AbyssGame
             List<Vector3> norms,
             List<int> tris,
             Vector3 center,
-            Vector3 size)
+            Vector3 size,
+            float tileRepeat = 2.0f)
         {
             Vector3 h = size * 0.5f;
             Vector3 v001 = center + new Vector3(-h.x,  h.y, -h.z);
@@ -489,22 +617,85 @@ namespace AbyssGame
             Vector3 v110 = center + new Vector3( h.x, -h.y,  h.z);
             Vector3 v100 = center + new Vector3( h.x, -h.y, -h.z);
 
-            // Top face (+Y) mapped directly to 0..1 across the 4m x 4m tile
+            // Top face (+Y) mapped seamlessly to 0..tileRepeat across the 4m x 4m tile
+            float uvFactor = 0.25f * tileRepeat;
             int idx = verts.Count;
             verts.Add(v001); verts.Add(v011); verts.Add(v111); verts.Add(v101);
-            uvs.Add(new Vector2((v001.x + 2f) * 0.25f, (v001.z + 2f) * 0.25f));
-            uvs.Add(new Vector2((v011.x + 2f) * 0.25f, (v011.z + 2f) * 0.25f));
-            uvs.Add(new Vector2((v111.x + 2f) * 0.25f, (v111.z + 2f) * 0.25f));
-            uvs.Add(new Vector2((v101.x + 2f) * 0.25f, (v101.z + 2f) * 0.25f));
+            uvs.Add(new Vector2((v001.x + 2f) * uvFactor, (v001.z + 2f) * uvFactor));
+            uvs.Add(new Vector2((v011.x + 2f) * uvFactor, (v011.z + 2f) * uvFactor));
+            uvs.Add(new Vector2((v111.x + 2f) * uvFactor, (v111.z + 2f) * uvFactor));
+            uvs.Add(new Vector2((v101.x + 2f) * uvFactor, (v101.z + 2f) * uvFactor));
             norms.Add(Vector3.up); norms.Add(Vector3.up); norms.Add(Vector3.up); norms.Add(Vector3.up);
             tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
             tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 3);
 
             // 4 Side faces (+Z, -Z, +X, -X) for crisp normal-mapped stone edges
-            AddFaceQuad(verts, uvs, norms, tris, v010, v110, v111, v011, Vector3.forward, size.x * 0.25f, size.y * 0.5f);
-            AddFaceQuad(verts, uvs, norms, tris, v100, v000, v001, v101, Vector3.back,    size.x * 0.25f, size.y * 0.5f);
-            AddFaceQuad(verts, uvs, norms, tris, v100, v101, v111, v110, Vector3.right,   size.z * 0.25f, size.y * 0.5f);
-            AddFaceQuad(verts, uvs, norms, tris, v010, v011, v001, v000, Vector3.left,    size.z * 0.25f, size.y * 0.5f);
+            AddFaceQuad(verts, uvs, norms, tris, v010, v110, v111, v011, Vector3.forward, size.x * uvFactor, size.y * 0.5f);
+            AddFaceQuad(verts, uvs, norms, tris, v100, v000, v001, v101, Vector3.back,    size.x * uvFactor, size.y * 0.5f);
+            AddFaceQuad(verts, uvs, norms, tris, v100, v101, v111, v110, Vector3.right,   size.z * uvFactor, size.y * 0.5f);
+            AddFaceQuad(verts, uvs, norms, tris, v010, v011, v001, v000, Vector3.left,    size.z * uvFactor, size.y * 0.5f);
+        }
+
+        private static void AppendRotatedBoxUvScaled(
+            List<Vector3> verts,
+            List<Vector2> uvs,
+            List<Vector3> norms,
+            List<int> tris,
+            Vector3 center,
+            Vector3 size,
+            Quaternion localRot,
+            float uvPerMeter)
+        {
+            Vector3 h = size * 0.5f;
+            Vector3 c = center + new Vector3(0f, 0f, -0.14f);
+
+            // 1. +Z Front Face
+            AddFaceQuad(verts, uvs, norms, tris,
+                c + localRot * new Vector3( h.x, -h.y,  h.z),
+                c + localRot * new Vector3( h.x,  h.y,  h.z),
+                c + localRot * new Vector3(-h.x,  h.y,  h.z),
+                c + localRot * new Vector3(-h.x, -h.y,  h.z),
+                localRot * Vector3.forward, size.x * uvPerMeter, size.y * uvPerMeter);
+
+            // 2. -Z Back Face
+            AddFaceQuad(verts, uvs, norms, tris,
+                c + localRot * new Vector3(-h.x, -h.y, -h.z),
+                c + localRot * new Vector3(-h.x,  h.y, -h.z),
+                c + localRot * new Vector3( h.x,  h.y, -h.z),
+                c + localRot * new Vector3( h.x, -h.y, -h.z),
+                localRot * Vector3.back, size.x * uvPerMeter, size.y * uvPerMeter);
+
+            // 3. +X Right Face
+            AddFaceQuad(verts, uvs, norms, tris,
+                c + localRot * new Vector3( h.x, -h.y, -h.z),
+                c + localRot * new Vector3( h.x,  h.y, -h.z),
+                c + localRot * new Vector3( h.x,  h.y,  h.z),
+                c + localRot * new Vector3( h.x, -h.y,  h.z),
+                localRot * Vector3.right, size.z * uvPerMeter, size.y * uvPerMeter);
+
+            // 4. -X Left Face
+            AddFaceQuad(verts, uvs, norms, tris,
+                c + localRot * new Vector3(-h.x, -h.y,  h.z),
+                c + localRot * new Vector3(-h.x,  h.y,  h.z),
+                c + localRot * new Vector3(-h.x,  h.y, -h.z),
+                c + localRot * new Vector3(-h.x, -h.y, -h.z),
+                localRot * Vector3.left, size.z * uvPerMeter, size.y * uvPerMeter);
+
+            // 5. +Y Top Face
+            AddFaceQuad(verts, uvs, norms, tris,
+                c + localRot * new Vector3(-h.x,  h.y, -h.z),
+                c + localRot * new Vector3(-h.x,  h.y,  h.z),
+                c + localRot * new Vector3( h.x,  h.y,  h.z),
+                c + localRot * new Vector3( h.x,  h.y, -h.z),
+                localRot * Vector3.up, size.x * uvPerMeter, size.z * uvPerMeter);
+
+            // 6. -Y Bottom Face
+            AddFaceQuad(verts, uvs, norms, tris,
+                c + localRot * new Vector3(-h.x, -h.y,  h.z),
+                c + localRot * new Vector3(-h.x, -h.y, -h.z),
+                c + localRot * new Vector3( h.x, -h.y, -h.z),
+                c + localRot * new Vector3( h.x, -h.y,  h.z),
+                localRot * Vector3.down, size.x * uvPerMeter, size.z * uvPerMeter);
         }
 
         private static void AppendBoxUvScaled(

@@ -15,34 +15,59 @@ namespace AbyssGame
         private static Texture2D _softParticleTex;
         private static Texture2D _softShadowTex;
 
-        public static Material GothicStone(Color? tint = null)
+        public static Material GothicBrickWall(Color? tint = null)
         {
-            Color c = tint ?? new Color(0.84f, 0.78f, 0.72f, 1f);
-            string key = "GothicStone_" + ColorUtility.ToHtmlStringRGB(c);
+            Color c = tint ?? new Color(0.95f, 0.93f, 0.92f, 1f);
+            string key = "GothicBrickWall_" + ColorUtility.ToHtmlStringRGB(c);
             if (_cache.TryGetValue(key, out var m) && m != null) return m;
-            m = BuildUrpPbr("M_GothicStone", "T_GothicStone", c, metallic: 0.06f, smoothness: 0.28f, bumpScale: 1.15f, aoStrength: 0.85f);
+            m = BuildDirectUrpPbr("M_GothicBrickWall", "T_GothicBrickWall", c, metallic: 0.04f, smoothnessScale: 0.88f, bumpScale: 1.45f, aoStrength: 0.92f);
             _cache[key] = m;
             return m;
+        }
+
+        public static Material MossyGothicBrick(Color? tint = null)
+        {
+            Color c = tint ?? new Color(0.93f, 0.96f, 0.91f, 1f);
+            string key = "MossyGothicBrick_" + ColorUtility.ToHtmlStringRGB(c);
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
+            m = BuildDirectUrpPbr("M_MossyGothicBrick", "T_GothicMossBrick", c, metallic: 0.03f, smoothnessScale: 0.92f, bumpScale: 1.45f, aoStrength: 0.92f);
+            _cache[key] = m;
+            return m;
+        }
+
+        public static Material GothicCutStone(Color? tint = null)
+        {
+            Color c = tint ?? new Color(0.95f, 0.94f, 0.95f, 1f);
+            string key = "GothicCutStone_" + ColorUtility.ToHtmlStringRGB(c);
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
+            m = BuildDirectUrpPbr("M_GothicCutStone", "T_GothicCutStone", c, metallic: 0.05f, smoothnessScale: 0.90f, bumpScale: 1.28f, aoStrength: 0.88f);
+            _cache[key] = m;
+            return m;
+        }
+
+        public static Material GothicBrickFloor(Color? tint = null)
+        {
+            Color c = tint ?? new Color(0.94f, 0.93f, 0.94f, 1f);
+            string key = "GothicBrickFloor_" + ColorUtility.ToHtmlStringRGB(c);
+            if (_cache.TryGetValue(key, out var m) && m != null) return m;
+            m = BuildDirectUrpPbr("M_GothicBrickFloor", "T_GothicBrickFloor", c, metallic: 0.06f, smoothnessScale: 0.96f, bumpScale: 1.22f, aoStrength: 0.90f);
+            _cache[key] = m;
+            return m;
+        }
+
+        public static Material GothicStone(Color? tint = null)
+        {
+            return GothicCutStone(tint ?? new Color(0.92f, 0.90f, 0.89f, 1f));
         }
 
         public static Material CathedralFloor(Color? tint = null)
         {
-            Color c = tint ?? new Color(0.80f, 0.76f, 0.72f, 1f);
-            string key = "CathedralFloor_" + ColorUtility.ToHtmlStringRGB(c);
-            if (_cache.TryGetValue(key, out var m) && m != null) return m;
-            m = BuildUrpPbr("M_CathedralFloor", "T_CathedralFloor", c, metallic: 0.08f, smoothness: 0.36f, bumpScale: 1.10f, aoStrength: 0.88f);
-            _cache[key] = m;
-            return m;
+            return GothicBrickFloor(tint ?? new Color(0.94f, 0.93f, 0.94f, 1f));
         }
 
         public static Material MossyRuins(Color? tint = null)
         {
-            Color c = tint ?? new Color(0.78f, 0.84f, 0.76f, 1f);
-            string key = "MossyRuins_" + ColorUtility.ToHtmlStringRGB(c);
-            if (_cache.TryGetValue(key, out var m) && m != null) return m;
-            m = BuildUrpPbr("M_MossyRuins", "T_MossyRuins", c, metallic: 0.04f, smoothness: 0.38f, bumpScale: 1.20f, aoStrength: 0.90f);
-            _cache[key] = m;
-            return m;
+            return MossyGothicBrick(tint ?? new Color(0.92f, 0.95f, 0.90f, 1f));
         }
 
         public static Material WroughtIron()
@@ -303,6 +328,64 @@ namespace AbyssGame
             return m;
         }
 
+        private static Material BuildDirectUrpPbr(
+            string matName,
+            string prefix,
+            Color baseColor,
+            float metallic,
+            float smoothnessScale,
+            float bumpScale,
+            float aoStrength)
+        {
+            Shader sh = Shader.Find("Universal Render Pipeline/Lit") ?? Shader.Find("Standard");
+            var m = new Material(sh) { name = matName, enableInstancing = true };
+
+            Texture2D alb = LoadPbrTex(prefix + "_Albedo");
+            Texture2D nrm = LoadPbrTex(prefix + "_Normal");
+            Texture2D msk = LoadPbrTex(prefix + "_Mask");
+            Texture2D ao  = LoadPbrTex(prefix + "_AO");
+
+            if (m.HasProperty("_BaseColor")) m.SetColor("_BaseColor", baseColor);
+            m.color = baseColor;
+
+            if (alb != null)
+            {
+                if (m.HasProperty("_BaseMap")) m.SetTexture("_BaseMap", alb);
+                m.mainTexture = alb;
+                m.mainTextureScale = Vector2.one;
+            }
+
+            if (nrm != null && m.HasProperty("_BumpMap"))
+            {
+                m.SetTexture("_BumpMap", nrm);
+                if (m.HasProperty("_BumpScale")) m.SetFloat("_BumpScale", bumpScale);
+                m.EnableKeyword("_NORMALMAP");
+            }
+
+            if (msk != null && m.HasProperty("_MetallicGlossMap"))
+            {
+                m.SetTexture("_MetallicGlossMap", msk);
+                m.EnableKeyword("_METALLICSPECGLOSSMAP");
+                if (m.HasProperty("_SmoothnessTextureChannel")) m.SetFloat("_SmoothnessTextureChannel", 0f);
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", smoothnessScale);
+            }
+            else
+            {
+                if (m.HasProperty("_Smoothness")) m.SetFloat("_Smoothness", Mathf.Clamp01(smoothnessScale * 0.32f));
+            }
+
+            if (m.HasProperty("_Metallic")) m.SetFloat("_Metallic", metallic);
+
+            if (ao != null && m.HasProperty("_OcclusionMap"))
+            {
+                m.SetTexture("_OcclusionMap", ao);
+                if (m.HasProperty("_OcclusionStrength")) m.SetFloat("_OcclusionStrength", aoStrength);
+                m.EnableKeyword("_OCCLUSIONMAP");
+            }
+
+            return m;
+        }
+
         private static Material BuildUrpPbr(
             string matName,
             string prefix,
@@ -382,7 +465,7 @@ namespace AbyssGame
             if (t != null)
             {
                 t.wrapMode = TextureWrapMode.Repeat;
-                t.anisoLevel = 4;
+                t.anisoLevel = 8;
                 _texCache[name] = t;
             }
             return t;

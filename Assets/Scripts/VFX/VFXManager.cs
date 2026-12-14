@@ -99,8 +99,37 @@ namespace AbyssalDungeon.VFX
             "PortalFloorSigil",
             "AltarRuneBurst",
             "AsnShadowRuneSeal3D",
-            "HeavyFloorRing"
+            "HeavyFloorRing",
+            "AegisBarrier3D",
+            "PoiseShatterRing",
+            "ImpactCrackDecal",
+            "SpellImpactNova",
+            "ThrustSonicCollar",
+            "ImpactShockRing",
+            "ExplosionShockCone",
+            "ImpactShockCone"
         };
+
+        private static bool UsesSuppressedWebTexture(ParticleSystem ps)
+        {
+            var r = ps.GetComponent<ParticleSystemRenderer>();
+            if (r == null) return false;
+            var mat = r.sharedMaterial;
+            if (mat == null) return false;
+            Texture tex = mat.HasProperty("_MainTex") ? mat.GetTexture("_MainTex") : null;
+            if (tex == null && mat.HasProperty("_BaseMap")) tex = mat.GetTexture("_BaseMap");
+            if (tex == null) return false;
+            string n = tex.name;
+            return n.IndexOf("AegisHex", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("ShatterLines", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("ShockwaveBurst", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("GroundCrack", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("NovaWave", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("ShockRing", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("RadialBurstRing", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("RuneCircle", StringComparison.OrdinalIgnoreCase) >= 0
+                || n.IndexOf("RuneSeal", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
 
         public void CacheIfNeeded()
         {
@@ -112,7 +141,7 @@ namespace AbyssalDungeon.VFX
             {
                 var ps = allSystems[i];
                 if (ps == null) continue;
-                if (SuppressedCircleChildren.Contains(ps.gameObject.name))
+                if (SuppressedCircleChildren.Contains(ps.gameObject.name) || UsesSuppressedWebTexture(ps))
                 {
                     ps.Stop(false, ParticleSystemStopBehavior.StopEmittingAndClear);
                     ps.gameObject.SetActive(false);
