@@ -10,8 +10,10 @@ namespace AbyssGame
     public class HeroPartyAI : MonoBehaviour
     {
         public bool IsMinion = false;
+        public bool IsPvpDuelBot = false;
         private ActorUnit _self;
         private float _thinkTimer;
+        private float _pvpDodgeTimer;
         private float _strafeSign = 1f;
         private Vector3 _formationOffset;
 
@@ -57,10 +59,10 @@ namespace AbyssGame
                 }
             }
 
-            ActorUnit leader = FindLeader();
+            ActorUnit leader = IsPvpDuelBot ? null : FindLeader();
 
             // Teleport catch-up if stuck far behind leader between rooms
-            if (!IsMinion && leader != null && Vector3.Distance(transform.position, leader.transform.position) > 25f)
+            if (!IsMinion && !IsPvpDuelBot && leader != null && Vector3.Distance(transform.position, leader.transform.position) > 25f)
             {
                 if (_self.Controller != null) _self.Controller.enabled = false;
                 transform.position = leader.transform.position + _formationOffset;
@@ -69,7 +71,7 @@ namespace AbyssGame
             }
 
             // 2. Revive downed ally priority!
-            if (!IsMinion)
+            if (!IsMinion && !IsPvpDuelBot)
             {
                 ActorUnit downed = FindDownedAlly();
                 if (downed != null)
@@ -115,7 +117,25 @@ namespace AbyssGame
             toTarget.y = 0f;
             float dist = toTarget.magnitude;
 
-            // 5. Offensive / tactical skills
+            // 5. Offensive / tactical skills (+ tactical Dodge & Heavy Attack in 1v1 PvP Duel Bot mode)
+            if (IsPvpDuelBot && !IsMinion)
+            {
+                _pvpDodgeTimer -= Time.deltaTime;
+                if (_pvpDodgeTimer <= 0f && dist < 4.5f && _self.DodgeCd <= 0f && _self.Hp < _self.MaxHp * 0.72f)
+                {
+                    Vector3 evade = Vector3.Cross(Vector3.up, toTarget.normalized) * _strafeSign;
+                    if (_self.TryDodge(evade))
+                    {
+                        _pvpDodgeTimer = Random.Range(2.4f, 4.2f);
+                        return;
+                    }
+                }
+                if (_self.HeavyAttackCd <= 0f && dist <= (_self.IsRanged ? _self.AttackRange : _self.AttackRange + 0.6f) && Random.value < 0.08f)
+                {
+                    if (_self.TryHeavyAttack(toTarget.normalized, target.transform.position))
+                        return;
+                }
+            }
             if (!IsMinion && _self.HeroClass != null)
             {
                 TryOffensiveSkills(target, dist);
@@ -163,7 +183,7 @@ namespace AbyssGame
             float weakPct = weakest != null ? weakest.Hp / Mathf.Max(1f, weakest.MaxHp) : 1f;
             bool anyDebuffed = false;
             foreach (var u in ActorUnit.AllUnits)
-                if (u.Team == Team.Hero && !u.IsDead && !u.IsDowned && u.Statuses.Exists(s => GameDB.IsDebuff(s.type)))
+                if (_self.IsAllyOf(u) && !u.IsDead && !u.IsDowned && u.Statuses.Exists(s => GameDB.IsDebuff(s.type)))
                     anyDebuffed = true;
 
             int cid = _self.HeroClass.id;
@@ -224,16 +244,16 @@ namespace AbyssGame
         private ActorUnit FindLeader()
         {
             foreach (var u in ActorUnit.AllUnits)
-                if (u.IsLocalPlayer && !u.IsDead) return u;
+                if (u.IsLocalPlayer && _self.IsAllyOf(u) && !u.IsDead) return u;
             foreach (var u in ActorUnit.AllUnits)
-                if (u.Team == Team.Hero && !u.IsSummon && !u.IsDead && u != _self) return u;
+                if (_self.IsAllyOf(u) && !u.IsSummon && !u.IsDead && u != _self) return u;
             return null;
         }
 
         private ActorUnit FindDownedAlly()
         {
             foreach (var u in ActorUnit.AllUnits)
-                if (u != _self && u.Team == Team.Hero && u.IsDowned && !u.IsDead) return u;
+                if (u != _self && _self.IsAllyOf(u) && u.IsDowned && !u.IsDead) return u;
             return null;
         }
 
@@ -242,15 +262,18 @@ namespace AbyssGame
             Vector3 anchor = leader != null ? leader.transform.position : transform.position;
             ActorUnit best = null;
             float bestScore = float.MaxValue;
+            float maxSearch = IsPvpDuelBot ? 48f : 22f;
 
             foreach (var u in ActorUnit.AllUnits)
             {
-                if (u == null || u.Team != Team.Monster || u.IsDead) continue;
+                if (u == null || !_self.IsEnemyOf(u) || u.IsDead || u.IsDowned) continue;
                 float distToAnchor = Vector3.Distance(anchor, u.transform.position);
-                if (distToAnchor > 22f) continue;
+                if (distToAnchor > maxSearch) continue;
 
                 float d = Vector3.Distance(transform.position, u.transform.position);
                 float score = d;
+                // In PvP prioritize the enemy Hero over their summoned minions
+                if (IsPvpDuelBot && !u.IsSummon) score -= 8f;
                 // Assassins prioritize low-HP ranged/mages; Tanks prioritize Boss/Elites
                 if (_self.HeroClass != null && _self.HeroClass.id == 3 && u.IsRanged) score -= 5f;
                 if (_self.HeroClass != null && (_self.HeroClass.role == Role.Tank) && (u.IsElite || u.IsBoss)) score -= 4f;

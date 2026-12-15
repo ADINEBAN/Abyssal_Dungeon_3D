@@ -265,7 +265,7 @@ namespace AbyssGame
 
                 ActorHurtbox hb = col.GetComponent<ActorHurtbox>();
                 ActorUnit victim = hb != null ? hb.Owner : col.GetComponentInParent<ActorUnit>();
-                if (victim == null || victim == _owner || victim.Team == _owner.Team || victim.IsDead || victim.IsDowned)
+                if (victim == null || victim == _owner || !_owner.IsEnemyOf(victim) || victim.IsDead || victim.IsDowned)
                     continue;
                 if (sw.hitSet.Contains(victim))
                     continue;
@@ -300,7 +300,7 @@ namespace AbyssGame
             for (int i = ActorUnit.AllUnits.Count - 1; i >= 0; i--)
             {
                 ActorUnit victim = ActorUnit.AllUnits[i];
-                if (victim == null || victim == _owner || victim.Team == _owner.Team || victim.IsDead || victim.IsDowned)
+                if (victim == null || victim == _owner || !_owner.IsEnemyOf(victim) || victim.IsDead || victim.IsDowned)
                     continue;
                 if (sw.hitSet.Contains(victim))
                     continue;

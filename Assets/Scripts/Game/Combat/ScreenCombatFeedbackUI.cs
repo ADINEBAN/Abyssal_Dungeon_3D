@@ -166,7 +166,7 @@ namespace AbyssGame
 
         public void NotifyEnemyStruck(ActorUnit enemy)
         {
-            if (enemy == null || enemy.Team == Team.Hero) return;
+            if (enemy == null || enemy.IsLocalPlayer || (enemy.Team == Team.Hero && !enemy.IsPvpFighter)) return;
             _lastStruckEnemy = enemy;
             _lastStruckTimer = 3.2f;
         }

@@ -43,8 +43,8 @@ namespace AbyssGame.Editor
     {
         private const string DefaultRelBuildDir = "Builds/Win64";
         private const string ExeFileName = "Abyssal_Dungeon_3D.exe";
-        private const string RequestRelPath = "Temp/AbyssalAutoBuildRequest.json";
-        private const string ResultRelPath = "Temp/AbyssalAutoBuildResult.json";
+        private const string RequestRelPath = "Library/AbyssalAutoBuildRequest.json";
+        private const string ResultRelPath = "Library/AbyssalAutoBuildResult.json";
         private const string UpdaterRelPath = "Assets/Scripts/Game/Net/GameAutoUpdater.cs";
 
         private static double _nextPollTime;

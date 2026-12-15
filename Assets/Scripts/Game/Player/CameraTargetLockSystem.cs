@@ -324,7 +324,7 @@ namespace AbyssGame
             for (int i = 0; i < ActorUnit.AllUnits.Count; i++)
             {
                 ActorUnit u = ActorUnit.AllUnits[i];
-                if (u == null || u.Team == OwnerHero.Team || u.IsDead || u.IsDowned) continue;
+                if (u == null || !OwnerHero.IsEnemyOf(u) || u.IsDead || u.IsDowned) continue;
                 float d = Vector3.Distance(OwnerHero.transform.position, u.transform.position);
                 if (d > limit) continue;
                 if (!HasLineOfSight(origin, u.transform.position + Vector3.up * 1.2f)) continue;

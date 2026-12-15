@@ -240,6 +240,30 @@ namespace AbyssGame
             });
         }
 
+        public void HostBroadcastPvpState(int phase, int round, int bestOf, int score0, int score1, float timer, int winnerSlot, bool runeReady)
+        {
+            if (!LanRoomBridge.IsLanActive || !LanRoomBridge.I.IsHosting) return;
+            LanRoomBridge.I.SendPacketFromHost(new LobbyNetMsg
+            {
+                op = "pvp_state",
+                pvpMode = true,
+                pvpPhase = phase,
+                pvpRound = round,
+                pvpBestOf = bestOf,
+                pvpScore0 = score0,
+                pvpScore1 = score1,
+                pvpTimer = timer,
+                pvpWinnerSlot = winnerSlot,
+                ready = runeReady
+            });
+        }
+
+        public void SendPvpRematchRequest()
+        {
+            if (!LanRoomBridge.IsLanActive || !LanRoomBridge.I.IsConnectedClient) return;
+            LanRoomBridge.I.SendToHost(new LobbyNetMsg { op = "pvp_rematch" });
+        }
+
         // =====================================================================
         // 15 HZ STATE SNAPSHOT PUMP
         // =====================================================================
@@ -411,6 +435,12 @@ namespace AbyssGame
                         break;
                     }
 
+                case "pvp_rematch":
+                    {
+                        PvpDuelArenaController.Instance?.StartFullRematchAsHost();
+                        break;
+                    }
+
                 case "peer_left":
                     {
                         // Hand disconnected human player's hero smoothly back to Host AI Hunter!
@@ -444,13 +474,15 @@ namespace AbyssGame
 
                                 if (u.IsLocalPlayer)
                                 {
-                                    // Accept authoritative HP/Shield/Revive updates from Host while keeping crisp local movement!
+                                    // Accept authoritative HP/Shield/Death/Revive updates from Host while keeping crisp local movement!
                                     if (hs.maxHp > 1f) u.MaxHp = hs.maxHp;
                                     u.Hp = Mathf.Clamp(hs.hp, 0f, u.MaxHp);
                                     u.Shield = Mathf.Max(0f, hs.shield);
                                     bool hostDown = (hs.flags & 2) != 0;
                                     bool hostDead = (hs.flags & 1) != 0;
-                                    if (!hostDown && !hostDead && (u.IsDowned || u.IsDead))
+                                    if (hostDead && !u.IsDead)
+                                        u.ForceNetworkDeath();
+                                    else if (!hostDown && !hostDead && (u.IsDowned || u.IsDead))
                                         u.Revive(Mathf.Clamp01(u.Hp / Mathf.Max(1f, u.MaxHp)));
                                     continue;
                                 }
@@ -556,6 +588,15 @@ namespace AbyssGame
                 case "run_end":
                     {
                         _dw.CompleteRun(msg.victory);
+                        break;
+                    }
+
+                case "pvp_state":
+                    {
+                        PvpDuelArenaController.Instance?.ApplyClientPvpState(
+                            msg.pvpPhase, msg.pvpRound, msg.pvpBestOf,
+                            msg.pvpScore0, msg.pvpScore1, msg.pvpTimer,
+                            msg.pvpWinnerSlot, msg.ready);
                         break;
                     }
             }

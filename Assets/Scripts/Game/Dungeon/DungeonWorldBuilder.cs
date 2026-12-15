@@ -51,6 +51,7 @@ namespace AbyssGame
         public float BannerTimer = 0f;
         public bool RunFinished = false;
         public bool SoulAnchorRespawnAvailable = true;
+        public bool IsPvpDuelMode => GameSession.I != null && GameSession.I.IsPvpDuelMode;
 
         // Tracked run rewards
         public int RunGoldGained = 0;
@@ -80,6 +81,12 @@ namespace AbyssGame
             RunStartLevel = GameSession.I.Profile.level;
             SoulAnchorRespawnAvailable = true;
             CombatFeelManager.I.ResetRunCombo();
+
+            if (IsPvpDuelMode)
+            {
+                BuildAndStartPvpArena();
+                return;
+            }
 
             // Setup Abyss Director & Online/LAN Co-op Synchronizer
             if (LanRoomBridge.IsLanActive && GetComponent<CoopDungeonSync>() == null)
@@ -525,9 +532,97 @@ namespace AbyssGame
             }
         }
 
+        private void BuildAndStartPvpArena()
+        {
+            if (LanRoomBridge.IsLanActive && GetComponent<CoopDungeonSync>() == null)
+                gameObject.AddComponent<CoopDungeonSync>();
+
+            AbyssalPostProcessing.EnsureGlobalVolumeAndCameraSetup(transform);
+            var atmo = BiomeAtmosphereController.EnsureOnScene(transform);
+            atmo.ApplyBiome(DungeonBiome.BossArena, instant: true);
+            PrewarmEnvironmentVfx();
+
+            bool netActive = LanRoomBridge.IsLanActive;
+            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 1) : 0;
+            bool balanced = GameSession.I.PvpBalancedStats;
+
+            ActorUnit[] fighters = new ActorUnit[2];
+            Vector3[] spawnPts = { PvpDuelArenaController.SpawnPos0, PvpDuelArenaController.SpawnPos1 };
+            float[] spawnYaws = { 0f, 180f };
+
+            for (int i = 0; i < 2; i++)
+            {
+                var slot = GameSession.I.Party[i];
+                if (slot == null)
+                {
+                    slot = new PartySlotInfo
+                    {
+                        active = true,
+                        isHuman = (i == 0),
+                        playerName = i == 0 ? GameSession.I.Profile.heroName : "Đấu Sĩ Bóng Đêm (Bot)",
+                        classId = (GameSession.I.Profile.selectedClass + i * 2) % 10,
+                        buildId = 0,
+                        level = 20,
+                        ready = true
+                    };
+                    GameSession.I.Party[i] = slot;
+                }
+
+                bool isLocal = (i == localSlot);
+                string dispName = isLocal
+                    ? (string.IsNullOrWhiteSpace(GameSession.I.Profile.heroName) ? slot.playerName : GameSession.I.Profile.heroName)
+                    : slot.playerName;
+                int lvl = isLocal ? GameSession.I.Profile.level : Mathf.Max(1, slot.level);
+
+                var go = new GameObject($"PvpFighter_{i}_{dispName}");
+                go.transform.position = spawnPts[i];
+                go.transform.rotation = Quaternion.Euler(0f, spawnYaws[i], 0f);
+                var unit = go.AddComponent<ActorUnit>();
+                unit.InitHero(slot.classId, slot.buildId, lvl, dispName, isLocal, i);
+                unit.ConfigureForPvpDuel(faction: i, balancedStats: balanced, isEnemyOfLocal: !isLocal);
+
+                if (isLocal)
+                {
+                    LocalHero = unit;
+                    go.AddComponent<HeroPlayerInput>();
+                    if (Camera.main != null)
+                    {
+                        var cam = Camera.main.GetComponent<OrbitCamera3D>();
+                        if (cam == null) cam = Camera.main.gameObject.AddComponent<OrbitCamera3D>();
+                        cam.Target = go.transform;
+                    }
+                }
+                else if (netActive)
+                {
+                    if (LanRoomBridge.I.IsHosting && !slot.isHuman)
+                    {
+                        var botAi = go.AddComponent<HeroPartyAI>();
+                        botAi.IsPvpDuelBot = true;
+                    }
+                    else
+                    {
+                        go.AddComponent<RemoteActorMirror>();
+                    }
+                }
+                else
+                {
+                    var botAi = go.AddComponent<HeroPartyAI>();
+                    botAi.IsPvpDuelBot = true;
+                }
+
+                PartyUnits.Add(unit);
+                fighters[i] = unit;
+            }
+
+            CurrentObjective = "ĐẤU TRƯỜNG HUYẾT NGUYỆT 1 vs 1 — HẠ GỤC ĐỐI THỦ!";
+            var arena = gameObject.AddComponent<PvpDuelArenaController>();
+            arena.InitializeArena(this, fighters[0], fighters[1]);
+        }
+
         private void Update()
         {
             if (BannerTimer > 0f) BannerTimer -= Time.deltaTime;
+            if (IsPvpDuelMode) return;
             if (RunFinished) return;
 
             bool isRemoteClient = CoopDungeonSync.IsClient;

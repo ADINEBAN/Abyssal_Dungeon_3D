@@ -87,6 +87,17 @@ namespace AbyssGame
         public bool isBoss;
         public bool victory;
 
+        // 1v1 PvP Duel Arena fields
+        public bool pvpMode;
+        public int pvpBestOf = 3;
+        public bool pvpBalanced = true;
+        public int pvpPhase;
+        public int pvpRound;
+        public int pvpScore0;
+        public int pvpScore1;
+        public float pvpTimer;
+        public int pvpWinnerSlot = -1;
+
         public NetHeroSnap[] heroSnaps;
         public NetMonsterSpawn[] spawns;
         public NetMonsterSnap[] monsterSnaps;
@@ -497,6 +508,9 @@ namespace AbyssGame
                 op = "sync",
                 code = OnlineRoomCode,
                 floor = GameSession.I.Profile.selectedFloor,
+                pvpMode = GameSession.I.IsPvpDuelMode,
+                pvpBestOf = GameSession.I.PvpBestOf,
+                pvpBalanced = GameSession.I.PvpBalancedStats,
                 party = GameSession.I.Party
             };
             SendPacketFromHost(msg);
@@ -512,6 +526,9 @@ namespace AbyssGame
                 code = OnlineRoomCode,
                 floor = GameSession.I.Profile.selectedFloor,
                 seed = DungeonSeed,
+                pvpMode = GameSession.I.IsPvpDuelMode,
+                pvpBestOf = GameSession.I.PvpBestOf,
+                pvpBalanced = GameSession.I.PvpBalancedStats,
                 party = GameSession.I.Party
             };
             SendPacketFromHost(msg);
@@ -592,19 +609,24 @@ namespace AbyssGame
 
         public string GetCoopModeBanner()
         {
+            bool isPvp = GameSession.I != null && GameSession.I.IsPvpDuelMode;
+            int maxP = isPvp ? 2 : 4;
+            string modeTag = isPvp ? "SOLO 1v1" : "CO-OP";
             if (IsHosting)
             {
                 if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
-                    return $"ONLINE HOST • MÃ: {OnlineRoomCode} ({ConnectedHumanCount}/4 Người)";
-                return $"LAN HOST • IP {GetLocalIPv4()}:7777 ({ConnectedHumanCount}/4 Người)";
+                    return $"{modeTag} HOST • MÃ: {OnlineRoomCode} ({ConnectedHumanCount}/{maxP} Người)";
+                return $"{modeTag} LAN HOST • IP {GetLocalIPv4()}:7777 ({ConnectedHumanCount}/{maxP} Người)";
             }
             if (IsConnectedClient)
             {
                 if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
-                    return $"ONLINE CLIENT • PHÒNG {OnlineRoomCode} (Slot #{LocalSlotIndex + 1})";
-                return $"LAN CLIENT (Slot #{LocalSlotIndex + 1})";
+                    return $"{modeTag} CLIENT • PHÒNG {OnlineRoomCode} (Đấu sĩ #{LocalSlotIndex + 1})";
+                return $"{modeTag} LAN CLIENT (Slot #{LocalSlotIndex + 1})";
             }
-            return $"SINGLE-PLAYER + AI PARTY ({GameSession.I.ActivePartyCount()} Hunters)";
+            return isPvp
+                ? "SOLO 1v1 (ĐẤU TẬP VỚI BOT AI — HOẶC TẠO PHÒNG ONLINE)"
+                : $"SINGLE-PLAYER + AI PARTY ({GameSession.I.ActivePartyCount()} Hunters)";
         }
 
         // =====================================================================
@@ -715,7 +737,10 @@ namespace AbyssGame
                     int targetSlot = FindFreeHumanSlot();
                     if (targetSlot < 0)
                     {
-                        SendPacketFromHost(new LobbyNetMsg { op = "relay_error", reason = "Phòng đã đủ 4/4 người chơi!" }, msg.peerId);
+                        string fullMsg = (GameSession.I != null && GameSession.I.IsPvpDuelMode)
+                            ? "Phòng Solo 1v1 đã đủ 2/2 đấu sĩ!"
+                            : "Phòng đã đủ 4/4 người chơi!";
+                        SendPacketFromHost(new LobbyNetMsg { op = "relay_error", reason = fullMsg }, msg.peerId);
                         return;
                     }
 
@@ -827,6 +852,9 @@ namespace AbyssGame
                 {
                     GameSession.I.Party = msg.party;
                     GameSession.I.Profile.selectedFloor = Mathf.Max(1, msg.floor);
+                    GameSession.I.IsPvpDuelMode = msg.pvpMode;
+                    GameSession.I.PvpBestOf = Mathf.Clamp(msg.pvpBestOf <= 0 ? 3 : msg.pvpBestOf, 1, 5);
+                    GameSession.I.PvpBalancedStats = msg.pvpBalanced;
                     if (!string.IsNullOrEmpty(msg.code))
                     {
                         OnlineRoomCode = msg.code;
@@ -840,6 +868,9 @@ namespace AbyssGame
                 {
                     if (msg.party != null && msg.party.Length == 4) GameSession.I.Party = msg.party;
                     GameSession.I.Profile.selectedFloor = Mathf.Max(1, msg.floor);
+                    GameSession.I.IsPvpDuelMode = msg.pvpMode;
+                    GameSession.I.PvpBestOf = Mathf.Clamp(msg.pvpBestOf <= 0 ? 3 : msg.pvpBestOf, 1, 5);
+                    GameSession.I.PvpBalancedStats = msg.pvpBalanced;
                     DungeonSeed = msg.seed;
                     GameSession.GoToScene("Dungeon");
                     return;
@@ -852,7 +883,8 @@ namespace AbyssGame
 
         private int FindFreeHumanSlot()
         {
-            for (int i = 1; i < 4; i++)
+            int maxSlot = (GameSession.I != null && GameSession.I.IsPvpDuelMode) ? 2 : 4;
+            for (int i = 1; i < maxSlot; i++)
             {
                 if (GameSession.I.Party[i] == null || !GameSession.I.Party[i].active || !GameSession.I.Party[i].isHuman)
                     return i;

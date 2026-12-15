@@ -97,7 +97,7 @@ namespace AbyssGame
             float btnStep = 72f;
 
             GameUIKit.MakeStyledButton("BtnPlay", leftCard.transform,
-                "KHỞI HÀNH — SẢNH TỔ ĐỘI (LOBBY)", 18, UIButtonStyle.Primary,
+                "KHỞI HÀNH — SẢNH CO-OP & SOLO 1v1", 17, UIButtonStyle.Primary,
                 new Vector2(0.06f, 1f), new Vector2(0.94f, 1f),
                 new Vector2(0f, btnTop - 58f), new Vector2(0f, btnTop),
                 () => GameSession.GoToScene("Lobby"),
@@ -380,6 +380,12 @@ namespace AbyssGame
         private GameObject _joinNoticeBox;
         private Text _joinNoticeTxt;
         private float _joinNoticeTimer;
+        private Button _btnModeCoop;
+        private Button _btnModePvp;
+        private GameObject _coopSectionGroup;
+        private GameObject _pvpSectionGroup;
+        private Button _btnBo1, _btnBo3, _btnBo5, _btnPvpBalance;
+        private GameObject _pvpVsBadge;
         private readonly GameObject[] _slotCards = new GameObject[4];
         private readonly Image[] _slotPortraits = new Image[4];
         private readonly Text[] _slotTitleTxts = new Text[4];
@@ -542,9 +548,32 @@ namespace AbyssGame
             GameUIKit.MakeGothicDivider("Div1", left.transform,
                 new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -258f), new Vector2(0f, -246f));
 
-            // Section 2: Tactical Party Presets
-            GameUIKit.MakeText("Sec2", left.transform, "ĐỘI HÌNH CHIẾN THUẬT MẪU:", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -284f), new Vector2(-20f, -260f));
+            // Section 2: Mode Selector (Co-op Dungeon vs Solo 1v1 PvP Arena)
+            _btnModeCoop = GameUIKit.MakeStyledButton("ModeCoop", left.transform, "PHÓ BẢN CO-OP (4P)", 12, UIButtonStyle.Selected,
+                new Vector2(0.045f, 1f), new Vector2(0.490f, 1f), new Vector2(0f, -296f), new Vector2(0f, -260f), () =>
+                {
+                    if (LanRoomBridge.I.IsConnectedClient) return;
+                    GameSession.I.SetPvpDuelMode(false);
+                    if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+                    RefreshUI();
+                });
+
+            _btnModePvp = GameUIKit.MakeStyledButton("ModePvp", left.transform, "SOLO ĐỐI KHÁNG 1v1", 12, UIButtonStyle.Secondary,
+                new Vector2(0.510f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -296f), new Vector2(0f, -260f), () =>
+                {
+                    if (LanRoomBridge.I.IsConnectedClient) return;
+                    GameSession.I.SetPvpDuelMode(true);
+                    if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+                    RefreshUI();
+                });
+
+            // CO-OP Section Container (Tactical Presets + Floor Difficulty)
+            var coopGrpRt = GameUIKit.MakeRect("CoopSectionGroup", left.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 148f), new Vector2(0f, -302f));
+            _coopSectionGroup = coopGrpRt.gameObject;
+
+            GameUIKit.MakeText("Sec2", coopGrpRt, "ĐỘI HÌNH CHIẾN THUẬT MẪU:", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -26f), new Vector2(-20f, -2f));
 
             string[] presetNames =
             {
@@ -556,9 +585,9 @@ namespace AbyssGame
             for (int i = 0; i < 4; i++)
             {
                 int idx = i;
-                float topY = -288f - i * 42f;
-                GameUIKit.MakeStyledButton("Preset" + i, left.transform, presetNames[i], 12, UIButtonStyle.Secondary,
-                    new Vector2(0.045f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, topY - 37f), new Vector2(0f, topY), () =>
+                float topY = -30f - i * 40f;
+                GameUIKit.MakeStyledButton("Preset" + i, coopGrpRt, presetNames[i], 12, UIButtonStyle.Secondary,
+                    new Vector2(0.045f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, topY - 35f), new Vector2(0f, topY), () =>
                     {
                         if (LanRoomBridge.I.IsConnectedClient) return;
                         GameSession.I.ApplyPartyPreset(idx);
@@ -567,15 +596,15 @@ namespace AbyssGame
                     });
             }
 
-            GameUIKit.MakeGothicDivider("Div2", left.transform,
-                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -468f), new Vector2(0f, -456f));
+            GameUIKit.MakeGothicDivider("Div2", coopGrpRt,
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -206f), new Vector2(0f, -194f));
 
             // Section 3: Dungeon Floor Difficulty Selector
-            GameUIKit.MakeText("Sec3", left.transform, "ĐỘ KHÓ TẦNG HẦM NGỤC:", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -496f), new Vector2(-20f, -470f));
+            GameUIKit.MakeText("Sec3", coopGrpRt, "ĐỘ KHÓ TẦNG HẦM NGỤC:", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -234f), new Vector2(-20f, -208f));
 
-            GameUIKit.MakeStyledButton("FloorMinus", left.transform, "-", 22, UIButtonStyle.Secondary,
-                new Vector2(0.045f, 1f), new Vector2(0.20f, 1f), new Vector2(0f, -544f), new Vector2(0f, -500f), () =>
+            GameUIKit.MakeStyledButton("FloorMinus", coopGrpRt, "-", 22, UIButtonStyle.Secondary,
+                new Vector2(0.045f, 1f), new Vector2(0.20f, 1f), new Vector2(0f, -280f), new Vector2(0f, -238f), () =>
                 {
                     if (LanRoomBridge.I.IsConnectedClient) return;
                     GameSession.I.Profile.selectedFloor = Mathf.Max(1, GameSession.I.Profile.selectedFloor - 1);
@@ -583,13 +612,13 @@ namespace AbyssGame
                     RefreshUI();
                 });
 
-            var floorFrame = GameUIKit.MakeStyledPanel("FloorBadge", left.transform, UIPanelStyle.Inventory,
-                new Vector2(0.22f, 1f), new Vector2(0.78f, 1f), new Vector2(0f, -544f), new Vector2(0f, -500f));
+            var floorFrame = GameUIKit.MakeStyledPanel("FloorBadge", coopGrpRt, UIPanelStyle.Inventory,
+                new Vector2(0.22f, 1f), new Vector2(0.78f, 1f), new Vector2(0f, -280f), new Vector2(0f, -238f));
             _floorTxt = GameUIKit.MakeText("FloorLbl", floorFrame.transform, "", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
                 Vector2.zero, Vector2.one, new Vector2(12f, 4f), new Vector2(-12f, -4f));
 
-            GameUIKit.MakeStyledButton("FloorPlus", left.transform, "+", 22, UIButtonStyle.Secondary,
-                new Vector2(0.80f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -544f), new Vector2(0f, -500f), () =>
+            GameUIKit.MakeStyledButton("FloorPlus", coopGrpRt, "+", 22, UIButtonStyle.Secondary,
+                new Vector2(0.80f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -280f), new Vector2(0f, -238f), () =>
                 {
                     if (LanRoomBridge.I.IsConnectedClient) return;
                     int maxUnlock = Mathf.Max(3, GameSession.I.Profile.highestFloor + 1);
@@ -597,6 +626,71 @@ namespace AbyssGame
                     if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
                     RefreshUI();
                 });
+
+            // PVP 1v1 Section Container (Arena Rules, BO1/BO3/BO5, Balanced Stats)
+            var pvpGrpRt = GameUIKit.MakeRect("PvpSectionGroup", left.transform,
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(0f, 148f), new Vector2(0f, -302f));
+            _pvpSectionGroup = pvpGrpRt.gameObject;
+
+            var pvpCard = GameUIKit.MakeStyledPanel("PvpArenaInfoCard", pvpGrpRt, UIPanelStyle.Notification,
+                new Vector2(0.045f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -126f), new Vector2(0f, -6f),
+                null, GameUIKit.ColDanger);
+            GameUIKit.MakeText("PvpMapTitle", pvpCard.transform, "ĐẤU TRƯỜNG HUYẾT NGUYỆT GOTHIC (1 vs 1)", 14, FontStyle.Bold, new Color(1f, 0.72f, 0.45f), TextAnchor.MiddleCenter,
+                new Vector2(0f, 0.64f), new Vector2(1f, 0.94f), new Vector2(14f, 0f), new Vector2(-14f, 0f));
+            GameUIKit.MakeText("PvpMapDesc", pvpCard.transform,
+                "• Sân đấu bát giác đối xứng 28m + 4 trụ đá chiến thuật\n" +
+                "• Đếm ngược 3-2-1 công bằng • Cổ ngữ hồi phục giữa sân\n" +
+                "• Tạo Phòng Online lấy mã 6 số, hoặc vào đấu tập với Bot AI",
+                12, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.UpperLeft,
+                new Vector2(0f, 0.08f), new Vector2(1f, 0.64f), new Vector2(18f, 4f), new Vector2(-16f, 0f));
+
+            GameUIKit.MakeText("PvpBoLbl", pvpGrpRt, "THỂ THỨC TRẬN ĐẤU:", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -158f), new Vector2(-20f, -134f));
+
+            _btnBo1 = GameUIKit.MakeStyledButton("PvpBo1", pvpGrpRt, "BO1 (1 Hiệp)", 12, UIButtonStyle.Secondary,
+                new Vector2(0.045f, 1f), new Vector2(0.335f, 1f), new Vector2(0f, -200f), new Vector2(0f, -162f), () =>
+                {
+                    if (LanRoomBridge.I.IsConnectedClient) return;
+                    GameSession.I.PvpBestOf = 1;
+                    if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+                    RefreshUI();
+                });
+            _btnBo3 = GameUIKit.MakeStyledButton("PvpBo3", pvpGrpRt, "BO3 (Thắng 2)", 12, UIButtonStyle.Selected,
+                new Vector2(0.355f, 1f), new Vector2(0.645f, 1f), new Vector2(0f, -200f), new Vector2(0f, -162f), () =>
+                {
+                    if (LanRoomBridge.I.IsConnectedClient) return;
+                    GameSession.I.PvpBestOf = 3;
+                    if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+                    RefreshUI();
+                });
+            _btnBo5 = GameUIKit.MakeStyledButton("PvpBo5", pvpGrpRt, "BO5 (Thắng 3)", 12, UIButtonStyle.Secondary,
+                new Vector2(0.665f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -200f), new Vector2(0f, -162f), () =>
+                {
+                    if (LanRoomBridge.I.IsConnectedClient) return;
+                    GameSession.I.PvpBestOf = 5;
+                    if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+                    RefreshUI();
+                });
+
+            _btnPvpBalance = GameUIKit.MakeStyledButton("PvpBalanceToggle", pvpGrpRt, "Cân bằng Chỉ số PvP (Lv.20): BẬT", 13, UIButtonStyle.Selected,
+                new Vector2(0.045f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -252f), new Vector2(0f, -212f), () =>
+                {
+                    if (LanRoomBridge.I.IsConnectedClient) return;
+                    GameSession.I.PvpBalancedStats = !GameSession.I.PvpBalancedStats;
+                    if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+                    RefreshUI();
+                });
+
+            // Center 3D VS Plaque shown ONLY in Solo 1v1 mode
+            var vsPanel = GameUIKit.MakeStyledPanel("LobbyVsBadge", root, UIPanelStyle.Notification,
+                new Vector2(0.62f, 0.50f), new Vector2(0.62f, 0.50f), new Vector2(-72f, -38f), new Vector2(72f, 38f),
+                null, GameUIKit.ColDanger);
+            vsPanel.raycastTarget = false;
+            var vsTxt = GameUIKit.MakeText("VsTxt", vsPanel.transform, "1 vs 1", 28, FontStyle.Bold, new Color(1f, 0.80f, 0.36f), TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            vsTxt.raycastTarget = false;
+            _pvpVsBadge = vsPanel.gameObject;
+            _pvpVsBadge.SetActive(false);
 
             // Bottom Action Buttons
             GameUIKit.MakeStyledButton("CustomizeClass", left.transform,
@@ -760,13 +854,21 @@ namespace AbyssGame
             {
                 var s = GameSession.I;
                 string code = !string.IsNullOrEmpty(LanRoomBridge.I.OnlineRoomCode) ? LanRoomBridge.I.OnlineRoomCode : s.RoomCode;
-                _roomHeaderTxt.text = $"PHÒNG: {code}  •  v{GameAutoUpdater.CurrentVersion}  •  Thành viên: {s.ActivePartyCount()}/4 ({LanRoomBridge.I.ConnectedHumanCount} Người Thật)";
+                if (s.IsPvpDuelMode)
+                    _roomHeaderTxt.text = $"ĐẤU TRƯỜNG 1v1: {code}  •  BO{s.PvpBestOf}  •  v{GameAutoUpdater.CurrentVersion}";
+                else
+                    _roomHeaderTxt.text = $"PHÒNG: {code}  •  v{GameAutoUpdater.CurrentVersion}  •  Thành viên: {s.ActivePartyCount()}/4 ({LanRoomBridge.I.ConnectedHumanCount} Người Thật)";
             }
             if (_startDungeonBtn != null)
             {
                 var lbl = _startDungeonBtn.transform.Find("Label")?.GetComponent<Text>();
                 if (lbl != null)
-                    lbl.text = LanRoomBridge.I.IsConnectedClient ? "CHỜ CHỦ PHÒNG BẮT ĐẦU..." : "VÀO PHÓ BẢN (START DUNGEON)";
+                {
+                    if (LanRoomBridge.I.IsConnectedClient)
+                        lbl.text = "CHỜ CHỦ PHÒNG BẮT ĐẦU...";
+                    else
+                        lbl.text = GameSession.I.IsPvpDuelMode ? "VÀO ĐẤU TRƯỜNG SOLO 1v1" : "VÀO PHÓ BẢN (START DUNGEON)";
+                }
             }
         }
 
@@ -816,7 +918,23 @@ namespace AbyssGame
             s.EnsureDefaultParty();
             RefreshStatusTextOnly();
             int maxUnlock = Mathf.Max(3, s.Profile.highestFloor + 1);
-            _floorTxt.text = $"Tầng {s.Profile.selectedFloor} (Mở khóa: {maxUnlock})";
+            if (_floorTxt != null) _floorTxt.text = $"Tầng {s.Profile.selectedFloor} (Mở khóa: {maxUnlock})";
+
+            bool isPvp = s.IsPvpDuelMode;
+            if (_btnModeCoop != null) GameUIKit.SetButtonStyle(_btnModeCoop, isPvp ? UIButtonStyle.Secondary : UIButtonStyle.Selected);
+            if (_btnModePvp != null) GameUIKit.SetButtonStyle(_btnModePvp, isPvp ? UIButtonStyle.Primary : UIButtonStyle.Secondary);
+            if (_coopSectionGroup != null) _coopSectionGroup.SetActive(!isPvp);
+            if (_pvpSectionGroup != null) _pvpSectionGroup.SetActive(isPvp);
+            if (_pvpVsBadge != null) _pvpVsBadge.SetActive(isPvp);
+            if (_btnBo1 != null) GameUIKit.SetButtonStyle(_btnBo1, s.PvpBestOf == 1 ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
+            if (_btnBo3 != null) GameUIKit.SetButtonStyle(_btnBo3, s.PvpBestOf == 3 ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
+            if (_btnBo5 != null) GameUIKit.SetButtonStyle(_btnBo5, s.PvpBestOf == 5 ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
+            if (_btnPvpBalance != null)
+            {
+                GameUIKit.SetButtonStyle(_btnPvpBalance, s.PvpBalancedStats ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
+                var bLbl = _btnPvpBalance.transform.Find("Label")?.GetComponent<Text>();
+                if (bLbl != null) bLbl.text = s.PvpBalancedStats ? "Cân bằng Chỉ số PvP (Lv.20): BẬT" : "Cân bằng Chỉ số PvP: TẮT (Dùng Lv thật)";
+            }
 
             Material stoneMat = PbrMaterialLibrary.GothicStone();
             Material goldMat = PbrMaterialLibrary.RunicGold();
@@ -824,11 +942,29 @@ namespace AbyssGame
             for (int i = 0; i < 4; i++)
             {
                 var m = s.Party[i];
-                bool active = m != null && m.active;
+                bool active = m != null && m.active && (!isPvp || i < 2);
                 _slotCards[i].SetActive(active);
                 if (_stageModels[i] != null) Destroy(_stageModels[i]);
 
                 if (!active) continue;
+
+                // Position slot cards symmetrically for 1v1 Duel vs 4-card Co-op row
+                var cardRt = _slotCards[i].GetComponent<RectTransform>();
+                if (cardRt != null)
+                {
+                    if (isPvp)
+                    {
+                        float xMin = (i == 0) ? 0.30f : 0.67f;
+                        cardRt.anchorMin = new Vector2(xMin, 0f);
+                        cardRt.anchorMax = new Vector2(xMin + 0.27f, 0f);
+                    }
+                    else
+                    {
+                        float xMin = 0.25f + i * 0.184f;
+                        cardRt.anchorMin = new Vector2(xMin, 0f);
+                        cardRt.anchorMax = new Vector2(xMin + 0.174f, 0f);
+                    }
+                }
 
                 ClassDef cls = GameDB.GetClass(m.classId);
                 string buildName = cls.builds[Mathf.Clamp(m.buildId, 0, cls.builds.Length - 1)];
@@ -836,7 +972,11 @@ namespace AbyssGame
                 if (_slotPortraits[i] != null)
                     _slotPortraits[i].sprite = GameUIKit.GetClassIcon(m.classId);
 
-                _slotTitleTxts[i].text = $"{m.playerName}\n<size=13><color=#EDE0BA>Cấp {m.level}</color></size>";
+                string sideTag = isPvp
+                    ? (i == 0 ? "<color=#F8DC85>[PHE VÀNG]</color> " : "<color=#FF6E64>[PHE ĐỎ]</color> ")
+                    : "";
+                int dispLvl = (isPvp && s.PvpBalancedStats) ? 20 : m.level;
+                _slotTitleTxts[i].text = $"{sideTag}{m.playerName}\n<size=13><color=#EDE0BA>Cấp {dispLvl}</color></size>";
                 _slotSubTxts[i].text = $"<color=#F8DC85>{cls.name} — {buildName}</color>\n<size=12><color=#BDA685>{cls.roleText}</color></size>";
 
                 var rLbl = _readyBtns[i].transform.Find("Label")?.GetComponent<Text>();
@@ -847,13 +987,14 @@ namespace AbyssGame
                 if (_readyIcons[i] != null)
                     _readyIcons[i].sprite = GameUIKit.GetIcon(m.ready ? "check_seal" : "lock_iron");
 
-                // Spawn 3D Hero directly on the Gothic Sanctuary Stone Floor so their real 3D human shadow casts cleanly across the floor
-                float xPos = -1.2f + i * 1.45f;
-                float zPos = (i % 2 == 0) ? -0.35f : 0.25f;
+                // Spawn 3D Hero: face-to-face duel pose in 1v1 mode, or 4-hunter semicircle in Co-op mode
+                float xPos = isPvp ? (i == 0 ? -0.45f : 2.35f) : (-1.2f + i * 1.45f);
+                float zPos = isPvp ? -0.25f : ((i % 2 == 0) ? -0.35f : 0.25f);
+                float yawRot = isPvp ? (i == 0 ? 118f : -118f) : (180f + (i - 1.5f) * -8f);
                 Animator anim;
                 var model = CharacterVisualFactory.BuildHeroVisual(cls, _stageRoot, out anim, m.buildId);
                 model.transform.position = new Vector3(xPos, 0.02f, zPos);
-                model.transform.rotation = Quaternion.Euler(0f, 180f + (i - 1.5f) * -8f, 0f);
+                model.transform.rotation = Quaternion.Euler(0f, yawRot, 0f);
                 MainMenuSceneView.SetSafeLobbyBool(anim, true);
 
                 _stageModels[i] = model;

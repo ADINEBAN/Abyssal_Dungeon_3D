@@ -714,7 +714,7 @@ namespace AbyssGame
 
             foreach (var u in ActorUnit.AllUnits)
             {
-                if (u == null || u.Team == Unit.Team || u.IsDead) continue;
+                if (u == null || !Unit.IsEnemyOf(u) || u.IsDead || u.IsDowned) continue;
                 Vector3 to = u.transform.position - pos;
                 to.y = 0f;
                 float dist = to.magnitude;

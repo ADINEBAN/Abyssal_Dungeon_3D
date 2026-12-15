@@ -23,6 +23,9 @@ namespace AbyssGame
         public static readonly List<ActorUnit> AllUnits = new List<ActorUnit>();
 
         public Team Team;
+        public int CombatFaction = 0; // 0 = Hero/PvP Side A, 1 = Monster/PvP Side B
+        public bool IsPvpFighter;
+        public bool MovementLocked;
         public string DisplayName = "Unit";
         public bool IsLocalPlayer;
         public bool IsSummon;
@@ -140,9 +143,22 @@ namespace AbyssGame
             AllUnits.Remove(this);
         }
 
+        public bool IsEnemyOf(ActorUnit other)
+        {
+            return other != null && other != this && CombatFaction != other.CombatFaction;
+        }
+
+        public bool IsAllyOf(ActorUnit other)
+        {
+            return other != null && CombatFaction == other.CombatFaction;
+        }
+
         public void InitHero(int classId, int buildId, int level, string displayName, bool isLocal, int partySlot)
         {
             Team = Team.Hero;
+            CombatFaction = 0;
+            IsPvpFighter = false;
+            MovementLocked = false;
             HeroClass = GameDB.GetClass(classId);
             BuildIndex = Mathf.Clamp(buildId, 0, 2);
             Level = Mathf.Max(1, level);
@@ -196,6 +212,9 @@ namespace AbyssGame
         public void InitMonster(EnemyDef def, int floor, float hpMult, float atkMult, bool elite, bool miniBoss = false)
         {
             Team = Team.Monster;
+            CombatFaction = 1;
+            IsPvpFighter = false;
+            MovementLocked = false;
             MonsterDef = def;
             Level = Mathf.Max(1, floor);
             IsElite = elite || def.archetype == Archetype.Elite;
@@ -255,6 +274,8 @@ namespace AbyssGame
         public void InitSummon(ActorUnit summoner, float duration)
         {
             Team = summoner.Team;
+            CombatFaction = summoner.CombatFaction;
+            IsPvpFighter = summoner.IsPvpFighter;
             IsSummon = true;
             DisplayName = "Tiểu Quỷ Hồn";
             Level = summoner.Level;
@@ -330,6 +351,115 @@ namespace AbyssGame
                     continue;
                 Physics.IgnoreCollision(Controller, u.Controller, true);
             }
+        }
+
+        public void ConfigureForPvpDuel(int faction, bool balancedStats, bool isEnemyOfLocal)
+        {
+            CombatFaction = faction;
+            IsPvpFighter = true;
+            if (balancedStats && HeroClass != null)
+            {
+                Level = 20;
+                float lvlMult = 1f + (Level - 1) * 0.11f;
+                float hp = HeroClass.hp * lvlMult;
+                float mp = HeroClass.mana * (1f + (Level - 1) * 0.06f);
+                float atk = HeroClass.atk * lvlMult;
+                float def = HeroClass.def + (Level - 1) * 3.5f;
+                float aspd = HeroClass.atkSpeed;
+                float crit = HeroClass.crit;
+                float crd = 1.75f;
+                float spd = HeroClass.moveSpeed;
+                float ls = (HeroClass.id == 6) ? 0.04f : 0f;
+                float cdr = 0.08f;
+                float healB = (HeroClass.id == 9) ? 0.15f : 0f;
+
+                ClassSpecializationSystem.ApplyBuildStatModifiers(
+                    HeroClass.id, BuildIndex,
+                    ref hp, ref mp, ref atk, ref def,
+                    ref aspd, ref crit, ref crd, ref spd,
+                    ref ls, ref cdr, ref healB);
+
+                // PvP Arena pacing: 3.1x HP pool + slightly tuned ATK so 1v1 duels have crisp combos, dodges & skill outplays
+                MaxHp = Mathf.Round(hp * 3.15f);
+                Hp = MaxHp;
+                MaxMana = Mathf.Round(mp * 1.25f);
+                Mana = MaxMana;
+                Atk = Mathf.Round(atk * 0.76f);
+                Def = Mathf.Round(def * 1.12f);
+                AtkSpeed = Mathf.Clamp(aspd, 0.55f, 3.0f);
+                CritChance = Mathf.Clamp(crit, 0f, 0.55f);
+                CritDamage = crd;
+                MoveSpeed = spd;
+                Lifesteal = Mathf.Clamp(ls, 0f, 0.30f);
+                CooldownReduction = Mathf.Clamp(cdr, 0f, 0.45f);
+                HealBonus = healB * 0.70f;
+                MaxPoise = HeroClass.id <= 2 ? 140f : 95f;
+                Poise = MaxPoise;
+
+                for (int i = 0; i < 4; i++)
+                    SkillMaxCds[i] = HeroClass.skills[i].cooldown * (1f - CooldownReduction);
+            }
+            else
+            {
+                MaxHp = Mathf.Round(MaxHp * 2.4f);
+                Hp = MaxHp;
+            }
+
+            if (isEnemyOfLocal && !IsLocalPlayer)
+            {
+                if (_hpBarRoot != null) Destroy(_hpBarRoot.gameObject);
+                _hpBarRoot = null;
+                _hpBarFill = null;
+                _nameLabel = null;
+                _nameShadowLabel = null;
+                BuildOverheadBar(new Color(0.92f, 0.18f, 0.22f), 2.26f);
+                if (_nameLabel != null) _nameLabel.color = new Color(1.0f, 0.56f, 0.52f, 0.98f);
+            }
+        }
+
+        public void ResetForPvpRound(Vector3 spawnPos, float yaw)
+        {
+            StopAllCoroutines();
+            if (_hitboxSweep != null) _hitboxSweep.CancelAllSweeps();
+            if (InBearForm) SetBearForm(false);
+
+            IsDead = false;
+            IsDowned = false;
+            IsStaggered = false;
+            IsInvincible = false;
+            IsSprinting = false;
+            ReviveProgress = 0f;
+            Statuses.Clear();
+            TauntTarget = null;
+            _knockbackVel = Vector3.zero;
+            _lungeVel = Vector3.zero;
+            _pendingPlanarMove = Vector3.zero;
+            _velocity = Vector3.zero;
+            BasicAttackCd = 0f;
+            HeavyAttackCd = 0f;
+            DodgeCd = 0f;
+            _jumpCooldown = 0f;
+            ComboStep = 0;
+            for (int i = 0; i < 4; i++) SkillCds[i] = 0f;
+
+            Hp = MaxHp;
+            Mana = MaxMana;
+            Stamina = MaxStamina;
+            Poise = MaxPoise;
+            Shield = 0f;
+
+            if (Controller != null) Controller.enabled = false;
+            transform.position = spawnPos;
+            transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            if (Controller != null) Controller.enabled = true;
+
+            var mirror = GetComponent<RemoteActorMirror>();
+            if (mirror != null) mirror.SnapImmediate(spawnPos, yaw);
+
+            if (_motionPolisher != null) _motionPolisher.SetDeadBool(false);
+            else if (Anim != null) Anim.SetBool(HashDead, false);
+
+            if (_hpBarRoot != null) _hpBarRoot.gameObject.SetActive(true);
         }
 
         public void RecalculateStats(bool refillVitals = false)
@@ -678,13 +808,13 @@ namespace AbyssGame
                 }
             }
 
-            // Co-op revive proximity check when downed
-            if (IsDowned && !IsDead)
+            // Co-op revive proximity check when downed (disabled in 1v1 PvP)
+            if (IsDowned && !IsDead && !IsPvpFighter)
             {
                 bool helperNear = false;
                 foreach (var u in AllUnits)
                 {
-                    if (u != this && u.Team == Team.Hero && !u.IsDead && !u.IsDowned && !u.IsSummon)
+                    if (u != this && IsAllyOf(u) && !u.IsDead && !u.IsDowned && !u.IsSummon)
                     {
                         if (Vector3.Distance(transform.position, u.transform.position) <= 2.8f)
                         {
@@ -867,8 +997,8 @@ namespace AbyssGame
         public bool ApplyPoiseDamage(float poiseDmg, ActorUnit attacker)
         {
             if (IsDead || IsDowned || IsStaggered || poiseDmg <= 0f || MaxPoise <= 0f) return false;
-            // Heroes only stagger from massive Boss/MiniBoss blows; Monsters have full Poise/Guard break!
-            if (Team == Team.Hero) return false;
+            // Heroes only stagger from massive Boss/MiniBoss blows in PvE; in 1v1 PvP both fighters can break each other's guard!
+            if (Team == Team.Hero && !IsPvpFighter) return false;
 
             _poiseRegenDelay = 3.4f;
             Poise = Mathf.Max(0f, Poise - poiseDmg);
@@ -895,7 +1025,7 @@ namespace AbyssGame
 
         public bool CanAct()
         {
-            return !IsDead && !IsDowned && !IsCrowdControlled();
+            return !MovementLocked && !IsDead && !IsDowned && !IsCrowdControlled();
         }
 
         public bool HasStatus(StatusType t)
@@ -1537,7 +1667,7 @@ namespace AbyssGame
                 case SkillKind.ShieldAll:
                     GameAudio.I.PlaySfx(GameSfx.Shield, 0.85f);
                     foreach (var u in AllUnits)
-                        if (u.Team == Team && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
+                        if (IsAllyOf(u) && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                             u.AddShield(u.MaxHp * sk.power * rankPow * (1f + HealBonus));
                     break;
 
@@ -1549,7 +1679,7 @@ namespace AbyssGame
                 case SkillKind.BuffAll:
                     GameAudio.I.PlaySfx(GameSfx.Shield, 0.85f);
                     foreach (var u in AllUnits)
-                        if (u.Team == Team && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
+                        if (IsAllyOf(u) && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                             u.ApplyStatus(sk.status, sk.statusDur, 0f, this);
                     break;
 
@@ -1557,7 +1687,7 @@ namespace AbyssGame
                     GameAudio.I.PlaySfx(GameSfx.BossRoar, 0.7f);
                     if (sk.power > 0.05f) AddShield(MaxHp * sk.power * rankPow);
                     foreach (var u in AllUnits)
-                        if (u.Team != Team && !u.IsDead && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
+                        if (IsEnemyOf(u) && !u.IsDead && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                             u.ApplyStatus(StatusType.Taunted, sk.statusDur, 0f, this);
                     break;
 
@@ -1567,7 +1697,9 @@ namespace AbyssGame
                     minGo.transform.position = transform.position + transform.right * 1.4f;
                     var minUnit = minGo.AddComponent<ActorUnit>();
                     minUnit.InitSummon(this, sk.statusDur + (rank - 1) * 2.5f);
-                    minGo.AddComponent<HeroPartyAI>().IsMinion = true;
+                    var minAi = minGo.AddComponent<HeroPartyAI>();
+                    minAi.IsMinion = true;
+                    minAi.IsPvpDuelBot = IsPvpFighter;
                     CharacterVisualFactory.SpawnBurst(minGo.transform.position + Vector3.up, fxCol, 1.6f, 0.4f);
                     break;
 
@@ -1575,10 +1707,10 @@ namespace AbyssGame
                     GameAudio.I.PlaySfx(GameSfx.LevelUp, 0.9f);
                     foreach (var u in AllUnits)
                     {
-                        if (u.Team == Team && !u.IsSummon)
+                        if (IsAllyOf(u) && !u.IsSummon)
                         {
-                            if (u.IsDowned || u.IsDead) u.Revive(Mathf.Min(1f, 0.65f + (rank - 1) * 0.08f));
-                            else u.ReceiveHeal(rawPow * (1f + HealBonus), this);
+                            if (!IsPvpFighter && (u.IsDowned || u.IsDead)) u.Revive(Mathf.Min(1f, 0.65f + (rank - 1) * 0.08f));
+                            else if (!u.IsDead && !u.IsDowned) u.ReceiveHeal(rawPow * (1f + HealBonus), this);
                         }
                     }
                     CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, fxCol, 4.5f, 0.6f);
@@ -1600,7 +1732,7 @@ namespace AbyssGame
                     GameAudio.I.PlaySfx(GameSfx.Heal, 0.8f);
                     foreach (var u in AllUnits)
                     {
-                        if (u.Team == Team && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
+                        if (IsAllyOf(u) && !u.IsDead && !u.IsDowned && Vector3.Distance(transform.position, u.transform.position) <= effRadius)
                         {
                             u.CleanseDebuffs();
                             u.AddShield(u.MaxHp * sk.power * rankPow * (1f + HealBonus));
@@ -1712,7 +1844,7 @@ namespace AbyssGame
                 for (int i = AllUnits.Count - 1; i >= 0; i--)
                 {
                     var u = AllUnits[i];
-                    if (u != null && u.Team != Team && !u.IsDead && !hitSet.Contains(u))
+                    if (u != null && IsEnemyOf(u) && !u.IsDead && !hitSet.Contains(u))
                     {
                         if (Vector3.Distance(transform.position, u.transform.position) <= hitRadius)
                         {
@@ -1768,7 +1900,7 @@ namespace AbyssGame
             for (int i = AllUnits.Count - 1; i >= 0; i--)
             {
                 var u = AllUnits[i];
-                if (u == null || u.Team == Team || u.IsDead || u.IsDowned) continue;
+                if (u == null || !IsEnemyOf(u) || u.IsDead || u.IsDowned) continue;
                 Vector3 to = u.transform.position - transform.position;
                 to.y = 0f;
                 float d = to.magnitude;
@@ -1788,7 +1920,7 @@ namespace AbyssGame
             for (int i = AllUnits.Count - 1; i >= 0; i--)
             {
                 var u = AllUnits[i];
-                if (u == null || u.Team == Team || u.IsDead || u.IsDowned) continue;
+                if (u == null || !IsEnemyOf(u) || u.IsDead || u.IsDowned) continue;
                 Vector3 a = center; a.y = 0f;
                 Vector3 b = u.transform.position; b.y = 0f;
                 float rExtra = u.Controller != null ? u.Controller.radius : 0.4f;
@@ -1941,7 +2073,7 @@ namespace AbyssGame
             {
                 foreach (var u in AllUnits)
                 {
-                    if (u.Team == Team.Hero && !u.IsDead && !u.IsDowned && u.HeroClass != null && u.HeroClass.id == 1)
+                    if (IsAllyOf(u) && !u.IsDead && !u.IsDowned && u.HeroClass != null && u.HeroClass.id == 1)
                     {
                         if (Vector3.Distance(transform.position, u.transform.position) <= 10f) { mitigated *= 0.92f; break; }
                     }
@@ -1989,7 +2121,7 @@ namespace AbyssGame
                     attacker.ReceiveHeal(finalDmg * ls, attacker, false);
 
                 // Guardian "Thorns Templar" Build (Build 1): reflect 35% melee damage back to attacker!
-                if (HeroClass != null && HeroClass.id == 1 && BuildIndex == 1 && attacker.Team != Team)
+                if (HeroClass != null && HeroClass.id == 1 && BuildIndex == 1 && IsEnemyOf(attacker))
                 {
                     if (Vector3.Distance(transform.position, attacker.transform.position) <= 4.4f)
                     {
@@ -2025,13 +2157,14 @@ namespace AbyssGame
             }
             else if (finalDmg >= 0.5f)
             {
-                string numStr = Team == Team.Hero
+                bool treatAsIncomingFriendly = Team == Team.Hero && (!IsPvpFighter || IsLocalPlayer);
+                string numStr = treatAsIncomingFriendly
                     ? $"-{finalDmg:N0}"
                     : ((crit || emphaticPopup) ? $"{finalDmg:N0}!" : $"{finalDmg:N0}");
 
                 Color popCol;
                 float popScale;
-                if (Team == Team.Hero)
+                if (treatAsIncomingFriendly)
                 {
                     popCol = new Color(1.00f, 0.32f, 0.32f);
                     popScale = IsLocalPlayer ? (crit ? 0.96f : 0.82f) : 0.64f;
@@ -2139,13 +2272,13 @@ namespace AbyssGame
 
         private void HandleZeroHp()
         {
-            if (Team == Team.Hero && !IsSummon)
+            if (Team == Team.Hero && !IsSummon && !IsPvpFighter)
             {
                 if (AbyssDirectorAI.Instance != null) AbyssDirectorAI.Instance.RecordPlayerDeath();
                 // Check if any non-summon hero ally is still standing
                 bool anyStanding = false;
                 foreach (var u in AllUnits)
-                    if (u != this && u.Team == Team.Hero && !u.IsSummon && !u.IsDead && !u.IsDowned)
+                    if (u != this && IsAllyOf(u) && !u.IsSummon && !u.IsDead && !u.IsDowned)
                         anyStanding = true;
 
                 if (anyStanding)
@@ -2224,7 +2357,7 @@ namespace AbyssGame
         {
             foreach (var u in AllUnits)
             {
-                if (u.Team == Team && !u.IsDead && !u.IsDowned && Vector3.Distance(center, u.transform.position) <= radius)
+                if (IsAllyOf(u) && !u.IsDead && !u.IsDowned && Vector3.Distance(center, u.transform.position) <= radius)
                 {
                     u.ReceiveHeal(amount, this);
                     if (bonusStatus != StatusType.None) u.ApplyStatus(bonusStatus, dur, 0f, this);
@@ -2238,7 +2371,7 @@ namespace AbyssGame
             float bestPct = Hp / Mathf.Max(1f, MaxHp);
             foreach (var u in AllUnits)
             {
-                if (u.Team == Team && !u.IsDead && !u.IsDowned && !u.IsSummon && Vector3.Distance(transform.position, u.transform.position) <= maxRange)
+                if (IsAllyOf(u) && !u.IsDead && !u.IsDowned && !u.IsSummon && Vector3.Distance(transform.position, u.transform.position) <= maxRange)
                 {
                     float pct = u.Hp / Mathf.Max(1f, u.MaxHp);
                     if (pct < bestPct) { bestPct = pct; best = u; }
@@ -2260,6 +2393,7 @@ namespace AbyssGame
     {
         private ActorUnit _owner;
         private Team _team;
+        private int _faction;
         private Vector3 _dir;
         private float _speed, _maxDist, _traveled, _rawDmg, _aoeRadius, _statusDur, _statusPow;
         private float _poiseDmg, _kbForce, _bonusCrit;
@@ -2326,6 +2460,7 @@ namespace AbyssGame
             var p = go.AddComponent<SkillProjectile>();
             p._owner = owner;
             p._team = owner != null ? owner.Team : Team.Hero;
+            p._faction = owner != null ? owner.CombatFaction : 0;
             p._dir = dir;
             p._speed = speed;
             p._maxDist = range;
@@ -2452,7 +2587,7 @@ namespace AbyssGame
             for (int i = ActorUnit.AllUnits.Count - 1; i >= 0; i--)
             {
                 var u = ActorUnit.AllUnits[i];
-                if (u == null || u.Team == _team || u.IsDead || u.IsDowned || _hit.Contains(u)) continue;
+                if (u == null || (_owner != null ? !_owner.IsEnemyOf(u) : u.CombatFaction == _faction) || u.IsDead || u.IsDowned || _hit.Contains(u)) continue;
                 Vector3 upos = u.transform.position + Vector3.up * 1.0f;
                 float hitR = (u.Controller != null ? u.Controller.radius : 0.45f) + 0.4f;
                 if (Vector3.Distance(transform.position, upos) <= hitR)
@@ -2520,7 +2655,7 @@ namespace AbyssGame
             for (int i = ActorUnit.AllUnits.Count - 1; i >= 0; i--)
             {
                 var u = ActorUnit.AllUnits[i];
-                if (u != null && _owner != null && u.Team != _owner.Team && !u.IsDead)
+                if (u != null && _owner != null && _owner.IsEnemyOf(u) && !u.IsDead)
                 {
                     if (Vector3.Distance(transform.position, u.transform.position) <= _radius * 0.65f)
                     {

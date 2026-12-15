@@ -29,8 +29,8 @@ $RepoRoot = Split-Path -Parent $PSScriptRoot
 $UpdaterCs = Join-Path $RepoRoot "Assets\Scripts\Game\Net\GameAutoUpdater.cs"
 $PublishScript = Join-Path $RepoRoot "Tools\PublishRelease.ps1"
 $LockFile = Join-Path $RepoRoot "Temp\UnityLockfile"
-$ReqFile = Join-Path $RepoRoot "Temp\AbyssalAutoBuildRequest.json"
-$ResFile = Join-Path $RepoRoot "Temp\AbyssalAutoBuildResult.json"
+$ReqFile = Join-Path $RepoRoot "Library\AbyssalAutoBuildRequest.json"
+$ResFile = Join-Path $RepoRoot "Library\AbyssalAutoBuildResult.json"
 
 if ([string]::IsNullOrWhiteSpace($BuildDir)) {
     $BuildDir = Join-Path $RepoRoot "Builds\Win64"
@@ -83,22 +83,27 @@ if (-not $SkipBuild) {
     New-Item -ItemType Directory -Force -Path $BuildDir | Out-Null
     $unityOpen = Test-Path $LockFile
 
-    if ($unityOpen) {
+    $unityOpen = Test-Path $LockFile
+    if (-not $unityOpen) {
+        Write-Host "[1/2] Chua thay cua so Unity Editor mo. Da dat san lenh cho trong Library/ - hay mo project trong Unity Hub..." -ForegroundColor Yellow
+    } else {
         Write-Host "[1/2] Phat hien Unity Editor dang mo -> gui lenh Build qua Editor Bridge..." -ForegroundColor Cyan
-        if (Test-Path $ResFile) { Remove-Item -Force $ResFile }
+    }
 
-        $reqId = [Guid]::NewGuid().ToString("N")
-        $reqObj = [ordered]@{
-            requestId = $reqId
-            outputDir = $BuildDir
-            notes     = $Notes
-            upload    = (-not $NoUpload)
-        }
-        $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ReqFile) | Out-Null
-        [System.IO.File]::WriteAllText($ReqFile, ($reqObj | ConvertTo-Json -Depth 3), $utf8NoBom)
+    if (Test-Path $ResFile) { Remove-Item -Force $ResFile }
 
-        # Gently bring Unity window to foreground so it triggers AssetDatabase refresh + EditorApplication.update immediately
+    $reqId = [Guid]::NewGuid().ToString("N")
+    $reqObj = [ordered]@{
+        requestId = $reqId
+        outputDir = $BuildDir
+        notes     = $Notes
+        upload    = (-not $NoUpload)
+    }
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    New-Item -ItemType Directory -Force -Path (Split-Path -Parent $ReqFile) | Out-Null
+    [System.IO.File]::WriteAllText($ReqFile, ($reqObj | ConvertTo-Json -Depth 3), $utf8NoBom)
+
+    if ($unityOpen) {
         try {
             Add-Type -TypeDefinition @"
 using System;
@@ -108,61 +113,39 @@ public static class WinFocusHelper {
     [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
 }
 "@ -ErrorAction SilentlyContinue
-            $uProc = Get-Process -Name "Unity" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero } | Select-Object -First 1
+            $uProc = Get-Process -Name "Unity" -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowHandle -ne [IntPtr]::Zero -and $_.Path -like "*Editor\Unity.exe" } | Select-Object -First 1
             if ($uProc) {
                 [WinFocusHelper]::ShowWindow($uProc.MainWindowHandle, 9) | Out-Null
                 [WinFocusHelper]::SetForegroundWindow($uProc.MainWindowHandle) | Out-Null
             }
         } catch {}
-
-        $sw = [System.Diagnostics.Stopwatch]::StartNew()
-        $done = $false
-        $resultObj = $null
-        while ($sw.Elapsed.TotalSeconds -lt $BuildTimeoutSec) {
-            if (Test-Path $ResFile) {
-                Start-Sleep -Milliseconds 300
-                try {
-                    $parsed = Get-Content -Path $ResFile -Raw -Encoding UTF8 | ConvertFrom-Json
-                    if ($parsed -and $parsed.requestId -eq $reqId) {
-                        $resultObj = $parsed
-                        $done = $true
-                        break
-                    }
-                } catch {}
-            }
-            Start-Sleep -Seconds 2
-        }
-
-        if (-not $done) {
-            throw "Het thoi gian cho Unity Editor build ($BuildTimeoutSec s). Hay kiem tra cua so Unity Console xem co loi compile hay dialog dang chan khong."
-        }
-        if (-not $resultObj.ok) {
-            throw "Unity Editor build THAT BAI: $($resultObj.error)"
-        }
-        Write-Host "   Unity Editor build THANH CONG: $($resultObj.exePath) ($([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Green
-    } else {
-        Write-Host "[1/2] Unity Editor dang dong -> chay Unity batchmode Build Win64..." -ForegroundColor Cyan
-        if (-not (Test-Path $UnityExe)) {
-            throw "Khong tim thay Unity.exe tai: $UnityExe"
-        }
-        $logFile = Join-Path $RepoRoot "Temp\AutoBuild.log"
-        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $logFile) | Out-Null
-        $argList = @(
-            "-batchmode",
-            "-quit",
-            "-nographics",
-            "-projectPath", "`"$RepoRoot`"",
-            "-buildTarget", "Win64",
-            "-executeMethod", "AbyssGame.Editor.AbyssalReleasePublisherWindow.BuildWin64Batch",
-            "-buildOutDir", "`"$BuildDir`"",
-            "-logFile", "`"$logFile`""
-        )
-        $proc = Start-Process -FilePath $UnityExe -ArgumentList $argList -Wait -PassThru
-        if ($proc.ExitCode -ne 0) {
-            throw "Unity batchmode build THAT BAI (exit $($proc.ExitCode)). Xem log tai: $logFile"
-        }
-        Write-Host "   Unity batchmode build THANH CONG!" -ForegroundColor Green
     }
+
+    $sw = [System.Diagnostics.Stopwatch]::StartNew()
+    $done = $false
+    $resultObj = $null
+    while ($sw.Elapsed.TotalSeconds -lt $BuildTimeoutSec) {
+        if (Test-Path $ResFile) {
+            Start-Sleep -Milliseconds 300
+            try {
+                $parsed = Get-Content -Path $ResFile -Raw -Encoding UTF8 | ConvertFrom-Json
+                if ($parsed -and $parsed.requestId -eq $reqId) {
+                    $resultObj = $parsed
+                    $done = $true
+                    break
+                }
+            } catch {}
+        }
+        Start-Sleep -Seconds 2
+    }
+
+    if (-not $done) {
+        throw "Het thoi gian cho Unity Editor build ($BuildTimeoutSec s). Hay dam bao da mo Abyssal_Dungeon_3D trong Unity Hub."
+    }
+    if (-not $resultObj.ok) {
+        throw "Unity Editor build THAT BAI: $($resultObj.error)"
+    }
+    Write-Host "   Unity Editor build THANH CONG: $($resultObj.exePath) ($([int]$sw.Elapsed.TotalSeconds)s)" -ForegroundColor Green
 } else {
     Write-Host "[1/2] Bo qua buoc Build (-SkipBuild), dung thu muc: $BuildDir" -ForegroundColor Cyan
 }

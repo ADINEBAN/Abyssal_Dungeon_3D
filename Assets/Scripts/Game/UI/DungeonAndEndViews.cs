@@ -77,6 +77,17 @@ namespace AbyssGame
         private const int MapSize = 256;
         private float _mapRefreshTimer;
 
+        // 1v1 PvP Arena HUD (VS Scoreboard, Countdown & Match-Over Rematch Modal)
+        private GameObject _pvpScoreboardRoot;
+        private Image _pvpP0Portrait, _pvpP1Portrait;
+        private Text _pvpP0NameTxt, _pvpP1NameTxt, _pvpP0HpTxt, _pvpP1HpTxt;
+        private RectTransform _pvpP0HpFill, _pvpP1HpFill;
+        private Text _pvpRoundTxt, _pvpScoreTxt, _pvpTimerTxt;
+        private GameObject _pvpCountdownBox;
+        private Text _pvpCountdownTxt;
+        private GameObject _pvpMatchOverModal;
+        private Text _pvpResultTitleTxt, _pvpResultSubTxt;
+
         // Modals
         private GameObject _charModal;
         private GameObject _skillsModal;
@@ -109,6 +120,8 @@ namespace AbyssGame
             Color staEmerald = new Color(0.23f, 0.62f, 0.33f, 1f);
             Color expGold = new Color(0.80f, 0.60f, 0.22f, 1f);
 
+            bool isPvpDuel = GameSession.I != null && GameSession.I.IsPvpDuelMode;
+
             // =========================================================================
             // 1. TOP-CENTER: QUEST NOTIFICATION (Animated Bronze-Gold Gothic Frame)
             // =========================================================================
@@ -118,6 +131,7 @@ namespace AbyssGame
             _questRect = objBox.rectTransform;
             _questCg = objBox.gameObject.AddComponent<CanvasGroup>();
             _questCg.alpha = 1f;
+            if (isPvpDuel) objBox.gameObject.SetActive(false);
 
             _questIconImg = GameUIKit.MakeIcon("QuestIcon", objBox.transform, GameUIKit.GetIcon("crown"),
                 new Vector2(0f, 0.22f), new Vector2(0f, 0.78f), new Vector2(18f, 0f), new Vector2(56f, 0f));
@@ -174,6 +188,7 @@ namespace AbyssGame
 
             _partyListRoot = GameUIKit.MakeRect("Members", partyBox.transform,
                 new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(14f, 14f), new Vector2(-14f, -48f));
+            if (isPvpDuel) partyBox.gameObject.SetActive(false);
 
             // =========================================================================
             // 4. TOP-RIGHT: ANTIQUE PARCHMENT CATACOMB MINIMAP + 4-BUTTON RIGHT-SIDE MENU
@@ -225,9 +240,12 @@ namespace AbyssGame
             mapHintTxt.resizeTextMinSize = 8;
             mapHintTxt.resizeTextMaxSize = 10;
 
-            // Right-Side Menu (4 Forged Medieval Plaques directly below Minimap)
+            // Right-Side Menu (4 Forged Medieval Plaques directly below Minimap — shifted to top-right in 1v1 PvP)
+            if (isPvpDuel) mapFrame.gameObject.SetActive(false);
             var rightMenu = GameUIKit.MakeRect("HUD_RightMenuPanel", root,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-266f, -456f), new Vector2(-18f, -284f));
+                new Vector2(1f, 1f), new Vector2(1f, 1f),
+                isPvpDuel ? new Vector2(-266f, -186f) : new Vector2(-266f, -456f),
+                isPvpDuel ? new Vector2(-18f, -14f) : new Vector2(-18f, -284f));
 
             GameUIKit.MakeStyledButton("BtnInv", rightMenu, "Hành Trang & Build [I]", 12, UIButtonStyle.Primary,
                 new Vector2(0f, 0.76f), new Vector2(1f, 1.00f), Vector2.zero, Vector2.zero,
@@ -244,6 +262,9 @@ namespace AbyssGame
             GameUIKit.MakeStyledButton("BtnPause", rightMenu, "Tạm Dừng [Esc]", 12, UIButtonStyle.Secondary,
                 new Vector2(0f, 0.00f), new Vector2(1f, 0.24f), Vector2.zero, Vector2.zero,
                 TogglePauseModal, GameUIKit.GetIcon("settings"));
+
+            if (isPvpDuel)
+                BuildPvpDuelHudOverlays(root, panelUmberTint, hpCrimson);
 
             // =========================================================================
             // 5. CENTER CROSSHAIR + ANIMATED BANNER TOAST + INTERACT PROMPT + LOOT FEED
@@ -787,13 +808,192 @@ namespace AbyssGame
             SyncCursorLockState();
         }
 
+        private void BuildPvpDuelHudOverlays(Transform root, Color panelTint, Color hpCrimson)
+        {
+            // 1. Top-Center 1v1 VS Scoreboard (P1 Gold vs P2 Crimson + BO3 Score + Round Clock)
+            var sb = GameUIKit.MakeStyledPanel("HUD_PvpVsScoreboard", root, UIPanelStyle.Ornate,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-460f, -114f), new Vector2(460f, -10f),
+                panelTint, GameUIKit.ColGoldBright);
+            _pvpScoreboardRoot = sb.gameObject;
+
+            // Left Fighter (Slot 0 - Gold/Emerald Side)
+            var p0Frame = GameUIKit.MakeStyledPanel("P0PortFrame", sb.transform, UIPanelStyle.Inventory,
+                new Vector2(0f, 0.14f), new Vector2(0f, 0.86f), new Vector2(16f, 0f), new Vector2(86f, 0f));
+            _pvpP0Portrait = GameUIKit.MakeIcon("P0Ic", p0Frame.transform, GameUIKit.GetIcon("crossed_swords"),
+                new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
+
+            _pvpP0NameTxt = GameUIKit.MakeText("P0Name", sb.transform, "Đấu Sĩ 1", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.56f), new Vector2(0.40f, 0.88f), new Vector2(96f, 0f), Vector2.zero);
+            var p0Bar = GameUIKit.MakeBar("P0HpBar", sb.transform, new Color(0.24f, 0.68f, 0.36f, 1f),
+                new Vector2(0f, 0.20f), new Vector2(0.40f, 0.54f), new Vector2(96f, 0f), Vector2.zero, 12);
+            _pvpP0HpFill = p0Bar.fill;
+            _pvpP0HpTxt = p0Bar.label;
+
+            // Center Round / Score / Timer Plaque
+            var midBox = GameUIKit.MakeStyledPanel("PvpCenterScore", sb.transform, UIPanelStyle.Inventory,
+                new Vector2(0.415f, 0.12f), new Vector2(0.585f, 0.88f), Vector2.zero, Vector2.zero);
+            _pvpRoundTxt = GameUIKit.MakeText("PvpRound", midBox.transform, "HIỆP 1 • BO3", 11, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleCenter,
+                new Vector2(0f, 0.68f), new Vector2(1f, 0.96f), new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            _pvpScoreTxt = GameUIKit.MakeText("PvpScore", midBox.transform, "0  —  0", 22, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                new Vector2(0f, 0.28f), new Vector2(1f, 0.72f), new Vector2(6f, 0f), new Vector2(-6f, 0f));
+            _pvpTimerTxt = GameUIKit.MakeText("PvpClock", midBox.transform, "01:30", 13, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleCenter,
+                new Vector2(0f, 0.04f), new Vector2(1f, 0.32f), new Vector2(6f, 0f), new Vector2(-6f, 0f));
+
+            // Right Fighter (Slot 1 - Crimson Side)
+            var p1Frame = GameUIKit.MakeStyledPanel("P1PortFrame", sb.transform, UIPanelStyle.Inventory,
+                new Vector2(1f, 0.14f), new Vector2(1f, 0.86f), new Vector2(-86f, 0f), new Vector2(-16f, 0f));
+            _pvpP1Portrait = GameUIKit.MakeIcon("P1Ic", p1Frame.transform, GameUIKit.GetIcon("skull_boss"),
+                new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
+
+            _pvpP1NameTxt = GameUIKit.MakeText("P1Name", sb.transform, "Đấu Sĩ 2", 14, FontStyle.Bold, new Color(1f, 0.52f, 0.46f), TextAnchor.MiddleRight,
+                new Vector2(0.60f, 0.56f), new Vector2(1f, 0.88f), Vector2.zero, new Vector2(-96f, 0f));
+            var p1Bar = GameUIKit.MakeBar("P1HpBar", sb.transform, hpCrimson,
+                new Vector2(0.60f, 0.20f), new Vector2(1f, 0.54f), Vector2.zero, new Vector2(-96f, 0f), 12);
+            _pvpP1HpFill = p1Bar.fill;
+            _pvpP1HpTxt = p1Bar.label;
+
+            // 2. Dramatic Center 3-2-1 Countdown Plaque
+            var cdPanel = GameUIKit.MakeStyledPanel("PvpCountdownBox", root, UIPanelStyle.Notification,
+                new Vector2(0.5f, 0.56f), new Vector2(0.5f, 0.56f), new Vector2(-180f, -66f), new Vector2(180f, 66f),
+                panelTint, GameUIKit.ColGoldBright);
+            cdPanel.raycastTarget = false;
+            _pvpCountdownBox = cdPanel.gameObject;
+            _pvpCountdownTxt = GameUIKit.MakeText("CdNum", cdPanel.transform, "3", 52, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(12f, 8f), new Vector2(-12f, -8f));
+            _pvpCountdownTxt.raycastTarget = false;
+            _pvpCountdownBox.SetActive(false);
+
+            // 3. Post-Match Gothic Victory / Defeat + Rematch Modal
+            var dimRt = GameUIKit.MakeRect("PvpMatchOverDim", root, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            dimRt.gameObject.AddComponent<Image>().color = new Color(0.03f, 0.02f, 0.015f, 0.76f);
+            _pvpMatchOverModal = dimRt.gameObject;
+
+            var modal = GameUIKit.MakeStyledPanel("PvpMatchOverBox", dimRt, UIPanelStyle.Dialog,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-330f, -195f), new Vector2(330f, 195f));
+
+            _pvpResultTitleTxt = GameUIKit.MakeText("ResTitle", modal.transform, "CHIẾN THẮNG!", 30, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -86f), new Vector2(0f, -24f));
+
+            GameUIKit.MakeGothicDivider("ResDiv", modal.transform,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -104f), new Vector2(0f, -88f));
+
+            _pvpResultSubTxt = GameUIKit.MakeText("ResSub", modal.transform, "", 16, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleCenter,
+                new Vector2(0.06f, 0.34f), new Vector2(0.94f, 0.72f), new Vector2(12f, 0f), new Vector2(-12f, 0f));
+
+            GameUIKit.MakeStyledButton("BtnPvpRematch", modal.transform, "TÁI ĐẤU NGAY (REMATCH)", 15, UIButtonStyle.Primary,
+                new Vector2(0.06f, 0f), new Vector2(0.94f, 0f), new Vector2(0f, 84f), new Vector2(0f, 134f), () =>
+                {
+                    PvpDuelArenaController.Instance?.RequestRematch();
+                }, GameUIKit.GetIcon("crossed_swords"));
+
+            GameUIKit.MakeStyledButton("BtnPvpLobby", modal.transform, "ĐỔI CLASS / VỀ LOBBY", 14, UIButtonStyle.Secondary,
+                new Vector2(0.06f, 0f), new Vector2(0.49f, 0f), new Vector2(0f, 24f), new Vector2(0f, 72f), () =>
+                {
+                    Time.timeScale = 1f;
+                    GameSession.GoToScene("Lobby");
+                });
+
+            GameUIKit.MakeStyledButton("BtnPvpMenu", modal.transform, "VỀ MAIN MENU", 14, UIButtonStyle.Danger,
+                new Vector2(0.51f, 0f), new Vector2(0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 72f), () =>
+                {
+                    Time.timeScale = 1f;
+                    GameSession.GoToScene("MainMenu");
+                });
+
+            _pvpMatchOverModal.SetActive(false);
+        }
+
+        private void UpdatePvpDuelHud(DungeonWorldBuilder dw)
+        {
+            var arena = PvpDuelArenaController.Instance;
+            if (arena == null) return;
+
+            var f0 = arena.Fighter0;
+            var f1 = arena.Fighter1;
+            if (f0 != null && _pvpP0NameTxt != null)
+            {
+                if (_pvpP0Portrait != null && f0.HeroClass != null)
+                    _pvpP0Portrait.sprite = GameUIKit.GetClassIcon(f0.HeroClass.id);
+                _pvpP0NameTxt.text = $"{f0.DisplayName}  <size=11><color=#D2C4A8>({f0.HeroClass?.name})</color></size>";
+                GameUIKit.SetBarRatio(_pvpP0HpFill, f0.Hp / Mathf.Max(1f, f0.MaxHp));
+                _pvpP0HpTxt.text = f0.Shield > 1f ? $"{f0.Hp:0}/{f0.MaxHp:0} (+{f0.Shield:0})" : $"{f0.Hp:0} / {f0.MaxHp:0}";
+            }
+            if (f1 != null && _pvpP1NameTxt != null)
+            {
+                if (_pvpP1Portrait != null && f1.HeroClass != null)
+                    _pvpP1Portrait.sprite = GameUIKit.GetClassIcon(f1.HeroClass.id);
+                _pvpP1NameTxt.text = $"<size=11><color=#D2C4A8>({f1.HeroClass?.name})</color></size>  {f1.DisplayName}";
+                GameUIKit.SetBarRatio(_pvpP1HpFill, f1.Hp / Mathf.Max(1f, f1.MaxHp));
+                _pvpP1HpTxt.text = f1.Shield > 1f ? $"{f1.Hp:0}/{f1.MaxHp:0} (+{f1.Shield:0})" : $"{f1.Hp:0} / {f1.MaxHp:0}";
+            }
+
+            if (_pvpRoundTxt != null)
+                _pvpRoundTxt.text = $"HIỆP {arena.CurrentRound} • BO{arena.BestOf}";
+            if (_pvpScoreTxt != null)
+                _pvpScoreTxt.text = $"{arena.Score0}  —  {arena.Score1}";
+
+            if (_pvpTimerTxt != null)
+            {
+                if (arena.Phase == PvpDuelPhase.Fighting)
+                {
+                    int totalSec = Mathf.CeilToInt(arena.PhaseTimer);
+                    _pvpTimerTxt.text = $"{totalSec / 60:00}:{totalSec % 60:00}";
+                    _pvpTimerTxt.color = totalSec <= 15 ? new Color(1f, 0.36f, 0.32f) : GameUIKit.ColParchment;
+                }
+                else if (arena.Phase == PvpDuelPhase.Countdown)
+                {
+                    _pvpTimerTxt.text = "CHUẨN BỊ";
+                    _pvpTimerTxt.color = GameUIKit.ColGoldBright;
+                }
+                else
+                {
+                    _pvpTimerTxt.text = arena.Phase == PvpDuelPhase.MatchOver ? "KẾT THÚC" : "HẾT HIỆP";
+                    _pvpTimerTxt.color = GameUIKit.ColGoldBright;
+                }
+            }
+
+            if (_pvpCountdownBox != null)
+            {
+                bool showCd = arena.Phase == PvpDuelPhase.Countdown;
+                _pvpCountdownBox.SetActive(showCd);
+                if (showCd && _pvpCountdownTxt != null)
+                {
+                    int n = Mathf.CeilToInt(arena.PhaseTimer);
+                    _pvpCountdownTxt.text = n >= 1 ? n.ToString() : "CHIẾN ĐẤU!";
+                }
+            }
+
+            if (_pvpMatchOverModal != null)
+            {
+                bool showOver = arena.Phase == PvpDuelPhase.MatchOver;
+                if (_pvpMatchOverModal.activeSelf != showOver)
+                {
+                    _pvpMatchOverModal.SetActive(showOver);
+                    if (showOver) _pvpMatchOverModal.transform.SetAsLastSibling();
+                    SyncCursorLockState();
+                }
+                if (showOver)
+                {
+                    bool localWon = dw.LocalHero != null && dw.LocalHero.PartySlotIndex == arena.MatchWinnerSlot;
+                    ActorUnit winner = arena.MatchWinnerSlot == 0 ? f0 : f1;
+                    string winName = winner != null ? winner.DisplayName : "Đấu Sĩ";
+                    _pvpResultTitleTxt.text = localWon ? "CHIẾN THẮNG TUYỆT ĐỐI!" : "BẠN ĐÃ THẤT BẠI!";
+                    _pvpResultTitleTxt.color = localWon ? GameUIKit.ColGoldBright : new Color(1f, 0.38f, 0.34f);
+                    _pvpResultSubTxt.text =
+                        $"Người chiến thắng: <color=#F8DC85>{winName}</color> ({winner?.HeroClass?.name})\n\n" +
+                        $"Tỉ số chung cuộc (BO{arena.BestOf}):  <color=#8CFF98>{f0?.DisplayName}</color>  <b>{arena.Score0} — {arena.Score1}</b>  <color=#FF7868>{f1?.DisplayName}</color>";
+                }
+            }
+        }
+
         private void SyncCursorLockState()
         {
             bool anyModal = (_charModal != null && _charModal.activeSelf)
                          || (_skillsModal != null && _skillsModal.activeSelf)
                          || (_fullMapModal != null && _fullMapModal.activeSelf)
                          || (_pauseModal != null && _pauseModal.activeSelf)
-                         || (_settingsModal != null && _settingsModal.activeSelf);
+                         || (_settingsModal != null && _settingsModal.activeSelf)
+                         || (_pvpMatchOverModal != null && _pvpMatchOverModal.activeSelf);
             if (OrbitCamera3D.Instance != null)
                 OrbitCamera3D.Instance.UIBlockingCursor = anyModal;
         }
@@ -996,6 +1196,22 @@ namespace AbyssGame
                     _interactTxt.text = inp.NearestInteractable.GetPrompt();
                 }
                 else _interactBox.SetActive(false);
+            }
+
+            if (dw.IsPvpDuelMode)
+            {
+                UpdatePvpDuelHud(dw);
+                if (_bannerBox != null)
+                {
+                    bool show = dw.BannerTimer > 0f && !string.IsNullOrEmpty(dw.BannerMessage);
+                    _bannerBox.SetActive(show);
+                    if (show)
+                    {
+                        _bannerTxt.text = dw.BannerMessage;
+                        if (_bannerCg != null) _bannerCg.alpha = Mathf.Clamp01(dw.BannerTimer * 2.2f);
+                    }
+                }
+                return;
             }
 
             // =========================================================================

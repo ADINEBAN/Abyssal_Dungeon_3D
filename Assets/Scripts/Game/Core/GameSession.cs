@@ -281,6 +281,9 @@ namespace AbyssGame
         public string ReturnSceneAfterClassSelect = "Lobby";
         public bool RoomCreated = false;
         public string RoomCode = "100001";
+        public bool IsPvpDuelMode = false;
+        public int PvpBestOf = 3;
+        public bool PvpBalancedStats = true;
         public string CurrentUsername { get; private set; } = "";
         public bool HasLoggedInAccount => !string.IsNullOrEmpty(CurrentUsername);
 
@@ -568,6 +571,40 @@ namespace AbyssGame
             NotifyPartyChanged();
         }
 
+        public void SetPvpDuelMode(bool enabled)
+        {
+            EnsureDefaultParty();
+            IsPvpDuelMode = enabled;
+            if (enabled)
+            {
+                Party[0].active = true;
+                Party[0].isHuman = true;
+                Party[0].playerName = Profile.heroName;
+                Party[0].ready = true;
+
+                Party[1].active = true;
+                if (!Party[1].isHuman)
+                {
+                    Party[1].playerName = "Đấu Sĩ Bóng Đêm (Bot)";
+                    Party[1].classId = (Profile.selectedClass + 2) % 10;
+                    Party[1].buildId = 0;
+                    Party[1].level = Mathf.Max(20, Profile.level);
+                }
+                Party[1].ready = true;
+
+                Party[2].active = false;
+                Party[3].active = false;
+            }
+            else
+            {
+                if (!Party[1].isHuman && Party[1].playerName.Contains("Đấu Sĩ"))
+                    Party[1].playerName = "Lyra (AI)";
+                SetPartySize(4);
+                return;
+            }
+            NotifyPartyChanged();
+        }
+
         public int ActivePartyCount()
         {
             int n = 0;
@@ -586,7 +623,7 @@ namespace AbyssGame
                     n++;
                 }
             }
-            return n >= 3;
+            return n >= (IsPvpDuelMode ? 2 : 3);
         }
 
         public void SelectLocalClass(int classId, int buildId)

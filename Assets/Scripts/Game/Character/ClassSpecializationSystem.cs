@@ -267,7 +267,7 @@ namespace AbyssGame
                     else if (b == 1 && slot == 3) // Radiant Paladin: Judgement grants party shield
                     {
                         foreach (var u in ActorUnit.AllUnits)
-                            if (u.Team == caster.Team && !u.IsDead && Vector3.Distance(caster.transform.position, u.transform.position) <= 14f)
+                            if (caster.IsAllyOf(u) && !u.IsDead && Vector3.Distance(caster.transform.position, u.transform.position) <= 14f)
                                 u.AddShield(u.MaxHp * 0.18f);
                     }
                     break;
@@ -351,7 +351,9 @@ namespace AbyssGame
                         minGo.transform.position = caster.transform.position - caster.transform.right * 1.4f;
                         var minUnit = minGo.AddComponent<ActorUnit>();
                         minUnit.InitSummon(caster, sk.statusDur + 4f);
-                        minGo.AddComponent<HeroPartyAI>().IsMinion = true;
+                        var minAi = minGo.AddComponent<HeroPartyAI>();
+                        minAi.IsMinion = true;
+                        minAi.IsPvpDuelBot = caster.IsPvpFighter;
                         CharacterVisualFactory.SpawnBurst(minGo.transform.position + Vector3.up, bCol, 1.5f, 0.4f);
                     }
                     else if (b == 2 && slot == 0) // Soul Harvester: Soul Bolt restores 12 Mana on cast & pierces
@@ -364,7 +366,7 @@ namespace AbyssGame
                     if (b == 1 && slot == 1) // Mistweaver: Zen Mend also shields allies!
                     {
                         foreach (var u in ActorUnit.AllUnits)
-                            if (u.Team == caster.Team && !u.IsDead && Vector3.Distance(caster.transform.position, u.transform.position) <= 14f)
+                            if (caster.IsAllyOf(u) && !u.IsDead && Vector3.Distance(caster.transform.position, u.transform.position) <= 14f)
                                 u.AddShield(u.MaxHp * 0.14f);
                     }
                     else if (b == 2 && slot == 2) // Dragon Fist build: Palm Strike launches a fiery Ki wave!
@@ -399,7 +401,7 @@ namespace AbyssGame
                     else if (b == 0 && slot == 1) // Divine Oracle: Group Heal grants DefUp blessing
                     {
                         foreach (var u in ActorUnit.AllUnits)
-                            if (u.Team == caster.Team && !u.IsDead && Vector3.Distance(caster.transform.position, u.transform.position) <= 16f)
+                            if (caster.IsAllyOf(u) && !u.IsDead && Vector3.Distance(caster.transform.position, u.transform.position) <= 16f)
                                 u.ApplyStatus(StatusType.DefUp, 5f, 0f, caster);
                     }
                     break;
