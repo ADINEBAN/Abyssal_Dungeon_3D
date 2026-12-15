@@ -1806,7 +1806,7 @@ namespace AbyssGame
                 else if (res.HasUpdate)
                 {
                     _titleTxt.text = "CÓ BẢN CẬP NHẬT MỚI";
-                    string sizeText = res.SizeBytes > 0 ? $"  •  {(res.SizeBytes / (1024f * 1024f)):0.1} MB" : "";
+                    string sizeText = res.SizeBytes > 0 ? $"  •  {(res.SizeBytes / (1024f * 1024f)):F1} MB" : "";
                     _versionBannerTxt.text =
                         $"Hiện tại: <color=#CFC5B2>v{res.CurrentVersion}</color>   →   Mới nhất: <color=#8CFF98>v{res.LatestVersion}</color>{sizeText}";
                 }

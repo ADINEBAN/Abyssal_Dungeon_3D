@@ -2,8 +2,11 @@ using System;
 using System.Collections;
 using System.Diagnostics;
 using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Security.Cryptography;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using UnityEngine;
 using UnityEngine.Networking;
@@ -95,7 +98,7 @@ namespace AbyssGame
         public event Action<float, string> OnDownloadProgress;
         public event Action<bool, string> OnDownloadFinished;
 
-        private UnityWebRequest _activeDownloadReq;
+        private CancellationTokenSource _downloadCts;
         private bool _cancelRequested;
 
         private void Awake()
@@ -310,9 +313,98 @@ namespace AbyssGame
         public void CancelDownload()
         {
             _cancelRequested = true;
-            try { _activeDownloadReq?.Abort(); } catch { }
-            _activeDownloadReq = null;
+            try { _downloadCts?.Cancel(); } catch { }
             IsDownloading = false;
+        }
+
+        private sealed class DownloadState
+        {
+            public long DownloadedBytes;
+            public long TotalBytes;
+            public volatile bool Done;
+            public volatile bool Ok;
+            public string Error;
+        }
+
+        private static async Task StreamDownloadWithHttpClientAsync(string url, string destPath, DownloadState state, CancellationToken ct)
+        {
+            try
+            {
+                try
+                {
+                    ServicePointManager.SecurityProtocol |= SecurityProtocolType.Tls12;
+                    ServicePointManager.DefaultConnectionLimit = 16;
+                }
+                catch { }
+
+                var handler = new HttpClientHandler
+                {
+                    AllowAutoRedirect = true,
+                    MaxAutomaticRedirections = 10,
+                    AutomaticDecompression = DecompressionMethods.None
+                };
+
+                using (var client = new HttpClient(handler, disposeHandler: true))
+                {
+                    client.Timeout = Timeout.InfiniteTimeSpan;
+                    client.DefaultRequestHeaders.UserAgent.ParseAdd("AbyssalDungeon-Updater/" + CurrentVersion);
+
+                    using (var headCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                    {
+                        headCts.CancelAfter(TimeSpan.FromSeconds(20));
+                        using (var resp = await client.GetAsync(url, HttpCompletionOption.ResponseHeadersRead, headCts.Token).ConfigureAwait(false))
+                        {
+                            if (!resp.IsSuccessStatusCode)
+                            {
+                                state.Error = $"HTTP {(int)resp.StatusCode} {resp.ReasonPhrase}";
+                                state.Ok = false;
+                                return;
+                            }
+
+                            long? contentLen = resp.Content.Headers.ContentLength;
+                            if (contentLen.HasValue && contentLen.Value > 0)
+                                Interlocked.Exchange(ref state.TotalBytes, contentLen.Value);
+
+                            using (var netStream = await resp.Content.ReadAsStreamAsync().ConfigureAwait(false))
+                            using (var fs = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 262144, FileOptions.SequentialScan))
+                            {
+                                byte[] buffer = new byte[262144];
+                                while (true)
+                                {
+                                    ct.ThrowIfCancellationRequested();
+                                    using (var chunkCts = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                                    {
+                                        chunkCts.CancelAfter(TimeSpan.FromSeconds(25));
+                                        int read = await netStream.ReadAsync(buffer, 0, buffer.Length, chunkCts.Token).ConfigureAwait(false);
+                                        if (read <= 0) break;
+                                        await fs.WriteAsync(buffer, 0, read, ct).ConfigureAwait(false);
+                                        Interlocked.Add(ref state.DownloadedBytes, read);
+                                    }
+                                }
+                                await fs.FlushAsync(ct).ConfigureAwait(false);
+                            }
+                        }
+                    }
+                }
+
+                state.Ok = true;
+            }
+            catch (OperationCanceledException)
+            {
+                state.Ok = false;
+                state.Error = ct.IsCancellationRequested ? "Đã hủy tải." : "Kết nối tải bị gián đoạn (timeout). Vui lòng thử lại.";
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+            }
+            catch (Exception ex)
+            {
+                state.Ok = false;
+                state.Error = ex.InnerException != null ? ex.InnerException.Message : ex.Message;
+                try { if (File.Exists(destPath)) File.Delete(destPath); } catch { }
+            }
+            finally
+            {
+                state.Done = true;
+            }
         }
 
         private IEnumerator DownloadAndApplyRoutine(UpdateCheckResult info)
@@ -328,44 +420,53 @@ namespace AbyssGame
 
             OnDownloadProgress?.Invoke(0f, "Đang kết nối máy chủ tải bản v" + safeVer + "...");
 
-            var req = new UnityWebRequest(info.DownloadUrl, UnityWebRequest.kHttpVerbGET);
-            var fileHandler = new DownloadHandlerFile(zipPath) { removeFileOnAbort = true };
-            req.downloadHandler = fileHandler;
-            req.SetRequestHeader("User-Agent", "AbyssalDungeon-Updater/" + CurrentVersion);
-            req.timeout = 0; // large zip download
-            _activeDownloadReq = req;
+            try { _downloadCts?.Dispose(); } catch { }
+            _downloadCts = new CancellationTokenSource();
+            var ct = _downloadCts.Token;
 
-            var op = req.SendWebRequest();
-            while (!op.isDone)
+            var state = new DownloadState { TotalBytes = info.SizeBytes };
+            Task.Run(() => StreamDownloadWithHttpClientAsync(info.DownloadUrl, zipPath, state, ct));
+
+            float lastSpeedTime = Time.realtimeSinceStartup;
+            long lastSpeedBytes = 0;
+            float smoothMbps = 0f;
+
+            while (!state.Done)
             {
                 if (_cancelRequested)
                 {
-                    req.Abort();
-                    break;
+                    try { _downloadCts.Cancel(); } catch { }
                 }
 
-                float dlMb = req.downloadedBytes / (1024f * 1024f);
-                float totalBytes = info.SizeBytes;
-                string lenHdr = req.GetResponseHeader("Content-Length");
-                if (long.TryParse(lenHdr, out long hdrBytes) && hdrBytes > 0)
-                    totalBytes = hdrBytes;
+                long dlBytes = Interlocked.Read(ref state.DownloadedBytes);
+                long totalBytes = Interlocked.Read(ref state.TotalBytes);
 
-                float prog = totalBytes > 0f
-                    ? Mathf.Clamp01(req.downloadedBytes / totalBytes)
-                    : Mathf.Clamp01(req.downloadProgress);
+                float now = Time.realtimeSinceStartup;
+                float elapsed = now - lastSpeedTime;
+                if (elapsed >= 0.35f)
+                {
+                    float instMbPerSec = ((dlBytes - lastSpeedBytes) / (1024f * 1024f)) / Mathf.Max(0.05f, elapsed);
+                    smoothMbps = smoothMbps <= 0.01f ? instMbPerSec : Mathf.Lerp(smoothMbps, instMbPerSec, 0.35f);
+                    lastSpeedBytes = dlBytes;
+                    lastSpeedTime = now;
+                }
 
-                string status = totalBytes > 0f
-                    ? $"Đang tải v{safeVer}: {(prog * 100f):0}%  ({dlMb:0.1} / {(totalBytes / (1024f * 1024f)):0.1} MB)"
-                    : $"Đang tải v{safeVer}: {dlMb:0.1} MB...";
+                float dlMb = dlBytes / (1024f * 1024f);
+                float prog = totalBytes > 0 ? Mathf.Clamp01((float)dlBytes / totalBytes) : 0f;
+                string spdStr = smoothMbps >= 0.05f ? $" • {smoothMbps:F1} MB/s" : "";
+
+                string status = totalBytes > 0
+                    ? $"Đang tải v{safeVer}: {(prog * 100f):0}%  ({dlMb:F1} / {(totalBytes / (1024f * 1024f)):F1} MB{spdStr})"
+                    : $"Đang tải v{safeVer}: {dlMb:F1} MB{spdStr}";
 
                 OnDownloadProgress?.Invoke(prog, status);
                 yield return null;
             }
 
-            bool ok = !_cancelRequested && req.result == UnityWebRequest.Result.Success;
-            string errMsg = req.error;
-            req.Dispose();
-            _activeDownloadReq = null;
+            bool ok = !_cancelRequested && state.Ok;
+            string errMsg = state.Error;
+            try { _downloadCts?.Dispose(); } catch { }
+            _downloadCts = null;
 
             if (_cancelRequested)
             {
