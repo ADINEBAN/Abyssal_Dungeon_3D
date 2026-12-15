@@ -1500,5 +1500,172 @@ namespace AbyssGame
                     $"• Trạng thái: <color=#A6D68E>{(aq != null ? aq.StatusSummary : hw.recommendationSummary)}</color>";
             }
         }
+
+        // =====================================================================
+        // ANCIENT GOTHIC ACCOUNT LOGIN / REGISTER MODAL (LOCAL PERSISTENT ACCOUNTS)
+        // =====================================================================
+        public static GameObject BuildAccountModal(Transform canvasRoot, Action onAuthSuccess, bool allowSkipClose = true)
+        {
+            var dimRt = MakeRect("AccountModalDim", canvasRoot, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var dimImg = dimRt.gameObject.AddComponent<Image>();
+            dimImg.color = new Color(0.03f, 0.02f, 0.015f, 0.78f);
+
+            var modal = MakeStyledPanel("AccountModalBox", dimRt, UIPanelStyle.Dialog,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(-310f, -245f), new Vector2(310f, 245f));
+
+            MakeIcon("AccCrest", modal.transform, GetIcon("crown"),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -60f), new Vector2(60f, -24f));
+
+            MakeText("Title", modal.transform, "TÀI KHOẢN THỢ SĂN", 22, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(70f, -62f), new Vector2(-24f, -20f));
+
+            MakeGothicDivider("AccDiv", modal.transform,
+                new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -74f), new Vector2(0f, -58f));
+
+            bool registerMode = GameSession.I == null || GameSession.I.GetSavedAccountUsernames().Count == 0;
+            Button tabLogin = null;
+            Button tabReg = null;
+            Button submitBtn = null;
+            InputField userInput = null;
+            InputField passInput = null;
+            Text statusTxt = null;
+            RectTransform savedAccountsRoot = null;
+
+            Action refreshMode = null;
+
+            // Mode Tabs: Đăng Nhập / Tạo Tài Khoản
+            tabLogin = MakeStyledButton("TabLogin", modal.transform, "ĐĂNG NHẬP", 14, UIButtonStyle.Secondary,
+                new Vector2(0.06f, 1f), new Vector2(0.49f, 1f), new Vector2(0f, -120f), new Vector2(0f, -82f), () =>
+                {
+                    registerMode = false;
+                    refreshMode?.Invoke();
+                });
+
+            tabReg = MakeStyledButton("TabRegister", modal.transform, "TẠO TÀI KHOẢN", 14, UIButtonStyle.Selected,
+                new Vector2(0.51f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -120f), new Vector2(0f, -82f), () =>
+                {
+                    registerMode = true;
+                    refreshMode?.Invoke();
+                });
+
+            // Saved account quick-pick strip (up to 4 existing accounts on this PC)
+            savedAccountsRoot = MakeRect("SavedAccountsRow", modal.transform,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -158f), new Vector2(0f, -126f));
+
+            // Username Field
+            MakeText("UserLbl", modal.transform, "Tên đăng nhập (hiển thị trên đầu nhân vật trong Phó Bản):", 13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(2f, -186f), new Vector2(0f, -162f));
+
+            var userBox = MakeStyledPanel("UserBox", modal.transform, UIPanelStyle.Inventory,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -230f), new Vector2(0f, -188f));
+            var userPh = MakeText("Placeholder", userBox.transform, "Nhập tên đăng nhập (2–18 ký tự)...", 13, FontStyle.Italic, new Color(0.65f, 0.58f, 0.48f, 0.72f), TextAnchor.MiddleLeft,
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
+            var userTxt = MakeText("Text", userBox.transform, "", 15, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
+            userInput = userBox.gameObject.AddComponent<InputField>();
+            userInput.textComponent = userTxt;
+            userInput.placeholder = userPh;
+            userInput.characterLimit = 18;
+            if (GameSession.I != null && GameSession.I.HasLoggedInAccount)
+                userInput.text = GameSession.I.CurrentUsername;
+
+            // Password Field
+            MakeText("PassLbl", modal.transform, "Mật khẩu (tối thiểu 3 ký tự):", 13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(2f, -260f), new Vector2(0f, -236f));
+
+            var passBox = MakeStyledPanel("PassBox", modal.transform, UIPanelStyle.Inventory,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -304f), new Vector2(0f, -262f));
+            var passPh = MakeText("Placeholder", passBox.transform, "Nhập mật khẩu...", 13, FontStyle.Italic, new Color(0.65f, 0.58f, 0.48f, 0.72f), TextAnchor.MiddleLeft,
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
+            var passTxt = MakeText("Text", passBox.transform, "", 15, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
+            passInput = passBox.gameObject.AddComponent<InputField>();
+            passInput.textComponent = passTxt;
+            passInput.placeholder = passPh;
+            passInput.contentType = InputField.ContentType.Password;
+            passInput.characterLimit = 24;
+
+            // Feedback Status Text
+            statusTxt = MakeText("StatusTxt", modal.transform, "", 13, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleCenter,
+                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -342f), new Vector2(0f, -310f));
+
+            // Action Submit Button
+            submitBtn = MakeStyledButton("SubmitAuth", modal.transform, "TẠO TÀI KHOẢN & VÀO GAME", 15, UIButtonStyle.Primary,
+                new Vector2(0.06f, 0f), new Vector2(allowSkipClose ? 0.68f : 0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 74f), () =>
+                {
+                    if (GameSession.I == null) return;
+                    bool ok;
+                    string msg;
+                    if (registerMode)
+                        ok = GameSession.I.RegisterAccount(userInput.text, passInput.text, out msg);
+                    else
+                        ok = GameSession.I.LoginAccount(userInput.text, passInput.text, out msg);
+
+                    statusTxt.color = ok ? new Color(0.65f, 0.90f, 0.62f) : new Color(0.95f, 0.42f, 0.36f);
+                    statusTxt.text = msg;
+                    if (ok)
+                    {
+                        GameAudio.I?.PlaySfx(GameSfx.LevelUp, 0.75f);
+                        passInput.text = "";
+                        dimRt.gameObject.SetActive(false);
+                        onAuthSuccess?.Invoke();
+                    }
+                }, GetIcon("check_seal"));
+
+            if (allowSkipClose)
+            {
+                MakeStyledButton("SkipClose", modal.transform, "ĐÓNG", 14, UIButtonStyle.Secondary,
+                    new Vector2(0.70f, 0f), new Vector2(0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 74f), () =>
+                    {
+                        dimRt.gameObject.SetActive(false);
+                    });
+            }
+
+            refreshMode = () =>
+            {
+                SetButtonStyle(tabLogin, registerMode ? UIButtonStyle.Secondary : UIButtonStyle.Selected);
+                SetButtonStyle(tabReg, registerMode ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
+                var sLbl = submitBtn.transform.Find("Label")?.GetComponent<Text>();
+                if (sLbl != null) sLbl.text = registerMode ? "TẠO TÀI KHOẢN & VÀO GAME" : "ĐĂNG NHẬP";
+                statusTxt.color = ColMuted;
+                statusTxt.text = registerMode
+                    ? "Tài khoản lưu riêng cấp độ, vàng & trang bị trên máy này."
+                    : "Chọn nhanh tên tài khoản đã lưu hoặc nhập bên dưới.";
+
+                // Rebuild saved account quick-pick chips
+                for (int i = savedAccountsRoot.childCount - 1; i >= 0; i--)
+                    UnityEngine.Object.Destroy(savedAccountsRoot.GetChild(i).gameObject);
+
+                var saved = GameSession.I != null ? GameSession.I.GetSavedAccountUsernames() : new List<string>();
+                if (saved.Count > 0)
+                {
+                    int show = Mathf.Min(4, saved.Count);
+                    float step = 1f / show;
+                    for (int i = 0; i < show; i++)
+                    {
+                        string uName = saved[i];
+                        bool isCur = GameSession.I.HasLoggedInAccount && string.Equals(uName, GameSession.I.CurrentUsername, StringComparison.OrdinalIgnoreCase);
+                        MakeStyledButton("QuickAcc_" + i, savedAccountsRoot, uName, 11,
+                            isCur ? UIButtonStyle.Selected : UIButtonStyle.Tab,
+                            new Vector2(i * step + 0.01f, 0f), new Vector2((i + 1) * step - 0.01f, 1f), Vector2.zero, Vector2.zero, () =>
+                            {
+                                userInput.text = uName;
+                                registerMode = false;
+                                refreshMode();
+                            });
+                    }
+                }
+                else
+                {
+                    MakeText("NoAcc", savedAccountsRoot, "Chưa có tài khoản lưu sẵn — hãy tạo tài khoản mới!", 11, FontStyle.Italic, ColMuted, TextAnchor.MiddleCenter,
+                        Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                }
+            };
+
+            refreshMode();
+            dimRt.gameObject.SetActive(false);
+            return dimRt.gameObject;
+        }
     }
 }

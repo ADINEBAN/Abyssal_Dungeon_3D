@@ -9,7 +9,7 @@ const crypto = require('crypto');
 const PORT = parseInt(process.env.PORT || '8787', 10);
 const HOST = process.env.HOST || '0.0.0.0';
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
-const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+const CODE_ALPHABET = '0123456789';
 const MAX_FRAME_BYTES = 262144; // 256 KB
 const MAX_PLAYERS_PER_ROOM = 4;
 
@@ -42,14 +42,12 @@ function encodeWsFrame(opcode, payloadBuf) {
 
 function generateRoomCode() {
   for (let attempt = 0; attempt < 64; attempt++) {
-    let code = '';
-    const rnd = crypto.randomBytes(6);
-    for (let i = 0; i < 6; i++) {
-      code += CODE_ALPHABET[rnd[i] % CODE_ALPHABET.length];
-    }
+    // Pure 6-digit numeric room code (100000 .. 999999) for fast, unmistakable sharing
+    const num = 100000 + crypto.randomInt(0, 900000);
+    const code = String(num);
     if (!rooms.has(code)) return code;
   }
-  return crypto.randomBytes(3).toString('hex').toUpperCase();
+  return String(100000 + (Date.now() % 900000));
 }
 
 class Peer {

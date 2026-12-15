@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Security.Cryptography;
+using System.Text;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 
@@ -78,6 +80,20 @@ namespace AbyssGame
         public float directorScore = 50f;
         public string directorVerdict = "Cân bằng";
         public List<EquipItem> lootedItems = new List<EquipItem>();
+    }
+
+    [Serializable]
+    public class AccountRecord
+    {
+        public string username;
+        public string normalizedKey;
+        public string passwordHash;
+    }
+
+    [Serializable]
+    public class AccountRegistry
+    {
+        public List<AccountRecord> accounts = new List<AccountRecord>();
     }
 
     [Serializable]
@@ -264,20 +280,188 @@ namespace AbyssGame
         public RunReport LastRun = new RunReport();
         public string ReturnSceneAfterClassSelect = "Lobby";
         public bool RoomCreated = false;
-        public string RoomCode = "ABYSS-01";
+        public string RoomCode = "100001";
+        public string CurrentUsername { get; private set; } = "";
+        public bool HasLoggedInAccount => !string.IsNullOrEmpty(CurrentUsername);
 
         public event Action OnProfileChanged;
         public event Action OnPartyChanged;
 
         private const string SaveKey = "AbyssalDungeon3D_Profile_v2";
+        private const string AccountsDbKey = "AbyssalDungeon3D_Accounts_v1";
+        private const string LastAccountKey = "AbyssalDungeon3D_LastAccount_v1";
+        private const string AccountProfilePrefix = "AbyssalDungeon3D_AccProf_";
+        private AccountRegistry _accountRegistry = new AccountRegistry();
 
         private void Awake()
         {
             if (_inst != null && _inst != this) { Destroy(gameObject); return; }
             _inst = this;
             DontDestroyOnLoad(gameObject);
+            LoadAccountRegistry();
             LoadProfile();
             EnsureDefaultParty();
+        }
+
+        private static string NormalizeAccountKey(string username)
+        {
+            return (username ?? "").Trim().ToLowerInvariant();
+        }
+
+        private static string HashPassword(string normalizedKey, string password)
+        {
+            using (var sha = SHA256.Create())
+            {
+                byte[] bytes = Encoding.UTF8.GetBytes("AbyssalSalt_v1:" + normalizedKey + ":" + (password ?? ""));
+                byte[] hash = sha.ComputeHash(bytes);
+                var sb = new StringBuilder(hash.Length * 2);
+                for (int i = 0; i < hash.Length; i++) sb.Append(hash[i].ToString("x2"));
+                return sb.ToString();
+            }
+        }
+
+        private void LoadAccountRegistry()
+        {
+            _accountRegistry = new AccountRegistry();
+            if (PlayerPrefs.HasKey(AccountsDbKey))
+            {
+                try
+                {
+                    var loaded = JsonUtility.FromJson<AccountRegistry>(PlayerPrefs.GetString(AccountsDbKey));
+                    if (loaded != null && loaded.accounts != null) _accountRegistry = loaded;
+                }
+                catch { _accountRegistry = new AccountRegistry(); }
+            }
+
+            string lastKey = PlayerPrefs.GetString(LastAccountKey, "");
+            if (!string.IsNullOrEmpty(lastKey))
+            {
+                var rec = _accountRegistry.accounts.Find(a => a != null && a.normalizedKey == lastKey);
+                if (rec != null) CurrentUsername = rec.username;
+            }
+        }
+
+        private void SaveAccountRegistry()
+        {
+            try
+            {
+                PlayerPrefs.SetString(AccountsDbKey, JsonUtility.ToJson(_accountRegistry));
+                PlayerPrefs.SetString(LastAccountKey, HasLoggedInAccount ? NormalizeAccountKey(CurrentUsername) : "");
+                PlayerPrefs.Save();
+            }
+            catch (Exception e) { Debug.LogWarning("[GameSession] Account registry save failed: " + e.Message); }
+        }
+
+        public List<string> GetSavedAccountUsernames()
+        {
+            var list = new List<string>();
+            if (_accountRegistry?.accounts == null) return list;
+            for (int i = 0; i < _accountRegistry.accounts.Count; i++)
+            {
+                var r = _accountRegistry.accounts[i];
+                if (r != null && !string.IsNullOrWhiteSpace(r.username))
+                    list.Add(r.username);
+            }
+            return list;
+        }
+
+        public bool RegisterAccount(string username, string password, out string message)
+        {
+            string cleanUser = (username ?? "").Trim();
+            string cleanPass = password ?? "";
+            if (cleanUser.Length < 2 || cleanUser.Length > 18)
+            {
+                message = "Tên đăng nhập phải từ 2 đến 18 ký tự.";
+                return false;
+            }
+            if (cleanPass.Length < 3)
+            {
+                message = "Mật khẩu phải có ít nhất 3 ký tự.";
+                return false;
+            }
+
+            string key = NormalizeAccountKey(cleanUser);
+            if (_accountRegistry.accounts.Exists(a => a != null && a.normalizedKey == key))
+            {
+                message = $"Tài khoản \"{cleanUser}\" đã tồn tại — hãy chuyển sang Đăng Nhập!";
+                return false;
+            }
+
+            bool inheritGuestProgress = !HasLoggedInAccount && _accountRegistry.accounts.Count == 0 && Profile != null;
+            _accountRegistry.accounts.Add(new AccountRecord
+            {
+                username = cleanUser,
+                normalizedKey = key,
+                passwordHash = HashPassword(key, cleanPass)
+            });
+            CurrentUsername = cleanUser;
+            SaveAccountRegistry();
+
+            if (!inheritGuestProgress)
+                Profile = new PersistentProfile();
+            Profile.heroName = cleanUser;
+            EnsureSkillRanksValid();
+            SaveProfile();
+            ApplyLocalUsernameToParty();
+
+            message = $"Tạo tài khoản \"{cleanUser}\" thành công!";
+            OnProfileChanged?.Invoke();
+            NotifyPartyChanged();
+            return true;
+        }
+
+        public bool LoginAccount(string username, string password, out string message)
+        {
+            string cleanUser = (username ?? "").Trim();
+            string key = NormalizeAccountKey(cleanUser);
+            var rec = _accountRegistry.accounts.Find(a => a != null && a.normalizedKey == key);
+            if (rec == null)
+            {
+                message = $"Không tìm thấy tài khoản \"{cleanUser}\" — hãy chọn Tạo Tài Khoản.";
+                return false;
+            }
+            if (rec.passwordHash != HashPassword(key, password ?? ""))
+            {
+                message = "Sai mật khẩu, vui lòng nhập lại.";
+                return false;
+            }
+
+            CurrentUsername = rec.username;
+            SaveAccountRegistry();
+            LoadProfile();
+            Profile.heroName = CurrentUsername;
+            SaveProfile();
+            ApplyLocalUsernameToParty();
+
+            message = $"Xin chào trở lại, {CurrentUsername}!";
+            OnProfileChanged?.Invoke();
+            NotifyPartyChanged();
+            return true;
+        }
+
+        public void LogoutAccount()
+        {
+            CurrentUsername = "";
+            SaveAccountRegistry();
+            OnProfileChanged?.Invoke();
+        }
+
+        private void ApplyLocalUsernameToParty()
+        {
+            EnsureDefaultParty();
+            int localSlot = LanRoomBridge.IsLanActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 3) : 0;
+            if (Party != null && localSlot >= 0 && localSlot < Party.Length && Party[localSlot] != null)
+            {
+                Party[localSlot].playerName = Profile.heroName;
+                Party[localSlot].classId = Profile.selectedClass;
+                Party[localSlot].buildId = Profile.selectedBuild;
+                Party[localSlot].level = Profile.level;
+            }
+            if (LanRoomBridge.IsLanActive)
+            {
+                if (LanRoomBridge.I.IsConnectedClient) LanRoomBridge.I.NotifyClientSlotUpdate(true);
+                else if (LanRoomBridge.I.IsHosting) LanRoomBridge.I.BroadcastFromHost();
+            }
         }
 
         public void EnsureDefaultParty()
@@ -295,7 +479,7 @@ namespace AbyssGame
         public void CreateDefaultRoom()
         {
             RoomCreated = true;
-            RoomCode = "ABYSS-" + UnityEngine.Random.Range(100, 999);
+            RoomCode = UnityEngine.Random.Range(100000, 999999).ToString();
             Party[0] = new PartySlotInfo
             {
                 active = true, isHuman = true, playerName = Profile.heroName,
@@ -551,7 +735,11 @@ namespace AbyssGame
         {
             try
             {
-                PlayerPrefs.SetString(SaveKey, JsonUtility.ToJson(Profile));
+                if (HasLoggedInAccount) Profile.heroName = CurrentUsername;
+                string json = JsonUtility.ToJson(Profile);
+                if (HasLoggedInAccount)
+                    PlayerPrefs.SetString(AccountProfilePrefix + NormalizeAccountKey(CurrentUsername), json);
+                PlayerPrefs.SetString(SaveKey, json);
                 PlayerPrefs.Save();
                 AtomicSaveSystem.SaveAtomic(Profile);
             }
@@ -560,6 +748,26 @@ namespace AbyssGame
 
         public void LoadProfile()
         {
+            string accKey = HasLoggedInAccount ? (AccountProfilePrefix + NormalizeAccountKey(CurrentUsername)) : "";
+            if (!string.IsNullOrEmpty(accKey) && PlayerPrefs.HasKey(accKey))
+            {
+                try
+                {
+                    var loadedAcc = JsonUtility.FromJson<PersistentProfile>(PlayerPrefs.GetString(accKey));
+                    if (loadedAcc != null)
+                    {
+                        if (loadedAcc.cameraDistance < 3.4f || loadedAcc.cameraDistance > 15f)
+                            loadedAcc.cameraDistance = 7.8f;
+                        loadedAcc.heroName = CurrentUsername;
+                        Profile = loadedAcc;
+                        EnsureSkillRanksValid();
+                        AudioListener.volume = Profile.masterVol;
+                        return;
+                    }
+                }
+                catch { }
+            }
+
             if (AtomicSaveSystem.TryLoadAtomic(out PersistentProfile atomicLoaded) && atomicLoaded != null)
             {
                 if (atomicLoaded.cameraDistance < 3.4f || atomicLoaded.cameraDistance > 15f)
@@ -580,6 +788,7 @@ namespace AbyssGame
                 }
                 catch { Profile = new PersistentProfile(); }
             }
+            if (HasLoggedInAccount) Profile.heroName = CurrentUsername;
             EnsureSkillRanksValid();
             AudioListener.volume = Profile.masterVol;
         }

@@ -165,7 +165,10 @@ namespace AbyssGame
             MaxPoise = HeroClass.id <= 2 ? 125f : 85f;
             Poise = MaxPoise;
             RecalculateStats(true);
-            if (!isLocal) BuildOverheadBar(new Color(0.25f, 0.85f, 0.45f), 2.25f);
+            // Display the player's login username right above EVERY Hero's head in the Dungeon & Town!
+            // Local player gets a clean username nameplate (no redundant HP bar); teammates get username + compact ally HP bar.
+            if (isLocal) BuildLocalOverheadNameplate(2.26f);
+            else BuildOverheadBar(new Color(0.25f, 0.85f, 0.45f), 2.26f);
 
             SetupCombatAttachments(0.45f, 1.9f);
             _motionPolisher = GetComponent<CharacterMotionPolisher>();
@@ -469,6 +472,74 @@ namespace AbyssGame
             return m;
         }
 
+        private static Font _sharedOverheadFont;
+        private TextMesh _nameShadowLabel;
+
+        private static Font GetOverheadFont()
+        {
+            if (_sharedOverheadFont != null) return _sharedOverheadFont;
+            _sharedOverheadFont = Resources.Load<Font>("UI/Fonts/AncientDisplay")
+                                  ?? Resources.Load<Font>("UI/Fonts/GothicTitle");
+            return _sharedOverheadFont;
+        }
+
+        private void SetupOverheadNameLabel(Transform parent, float yPos, bool isAlly, bool isHumanPlayer)
+        {
+            Font f = GetOverheadFont();
+            int fSize = isHumanPlayer ? 34 : (isAlly ? 30 : 30);
+            float cSize = isHumanPlayer ? 0.027f : (isAlly ? 0.024f : 0.032f);
+            Color mainCol = isHumanPlayer
+                ? new Color(0.99f, 0.89f, 0.56f, 0.98f)
+                : (isAlly ? new Color(0.92f, 0.85f, 0.68f, 0.92f) : new Color(0.98f, 0.80f, 0.74f, 0.96f));
+
+            var lblObj = new GameObject("Name");
+            lblObj.transform.SetParent(parent, false);
+            lblObj.transform.localPosition = new Vector3(0f, yPos, 0f);
+            _nameLabel = lblObj.AddComponent<TextMesh>();
+            var mainRend = lblObj.GetComponent<MeshRenderer>();
+            if (f != null)
+            {
+                _nameLabel.font = f;
+                if (mainRend != null && f.material != null) mainRend.sharedMaterial = f.material;
+            }
+            _nameLabel.text = DisplayName;
+            _nameLabel.fontSize = fSize;
+            _nameLabel.characterSize = cSize;
+            _nameLabel.anchor = TextAnchor.MiddleCenter;
+            _nameLabel.fontStyle = FontStyle.Bold;
+            _nameLabel.color = mainCol;
+            if (mainRend != null) mainRend.sortingOrder = 16;
+
+            // Crisp dark drop-shadow behind overhead name for razor legibility over torches & stone
+            var shObj = new GameObject("NameShadow");
+            shObj.transform.SetParent(lblObj.transform, false);
+            shObj.transform.localPosition = new Vector3(0.015f, -0.016f, 0.010f);
+            _nameShadowLabel = shObj.AddComponent<TextMesh>();
+            var shRend = shObj.GetComponent<MeshRenderer>();
+            if (f != null)
+            {
+                _nameShadowLabel.font = f;
+                if (shRend != null && f.material != null) shRend.sharedMaterial = f.material;
+            }
+            _nameShadowLabel.text = DisplayName;
+            _nameShadowLabel.fontSize = fSize;
+            _nameShadowLabel.characterSize = cSize;
+            _nameShadowLabel.anchor = TextAnchor.MiddleCenter;
+            _nameShadowLabel.fontStyle = FontStyle.Bold;
+            _nameShadowLabel.color = new Color(0.03f, 0.02f, 0.01f, 0.92f);
+            if (shRend != null) shRend.sortingOrder = 15;
+        }
+
+        private void BuildLocalOverheadNameplate(float yOffset)
+        {
+            var root = new GameObject("OverheadBar");
+            root.transform.SetParent(transform, false);
+            root.transform.localPosition = new Vector3(0f, yOffset, 0f);
+            _hpBarRoot = root.transform;
+            _hpBarFill = null;
+            SetupOverheadNameLabel(root.transform, 0.04f, isAlly: true, isHumanPlayer: true);
+        }
+
         private void BuildOverheadBar(Color fillColor, float yOffset)
         {
             var root = new GameObject("OverheadBar");
@@ -477,7 +548,11 @@ namespace AbyssGame
             _hpBarRoot = root.transform;
 
             bool isAlly = Team == Team.Hero;
-            float barW = isAlly ? 0.62f : (IsBoss ? 1.45f : (IsElite || IsMiniBoss ? 1.12f : 0.88f));
+            bool isHumanTeammate = isAlly && PartySlotIndex >= 0 && PartySlotIndex < 4
+                && GameSession.I != null && GameSession.I.Party != null
+                && GameSession.I.Party[PartySlotIndex] != null && GameSession.I.Party[PartySlotIndex].isHuman;
+
+            float barW = isAlly ? 0.64f : (IsBoss ? 1.45f : (IsElite || IsMiniBoss ? 1.12f : 0.88f));
             float barH = isAlly ? 0.052f : (IsBoss ? 0.11f : 0.078f);
 
             // Reuse shared static materials & cube mesh (0 Material allocations & 0 Collider destroys per monster!)
@@ -498,16 +573,7 @@ namespace AbyssGame
             CreateSharedBarQuad("Fill", fillHolder.transform, new Vector3(halfFill, 0f, 0f), new Vector3(halfFill * 2f, barH * 0.78f, 0.022f), fMat);
             _hpBarFill = fillHolder.transform;
 
-            var lblObj = new GameObject("Name");
-            lblObj.transform.SetParent(root.transform, false);
-            lblObj.transform.localPosition = new Vector3(0f, barH * 1.4f + 0.06f, 0f);
-            _nameLabel = lblObj.AddComponent<TextMesh>();
-            _nameLabel.text = DisplayName;
-            _nameLabel.fontSize = 30;
-            _nameLabel.characterSize = isAlly ? 0.023f : 0.032f;
-            _nameLabel.anchor = TextAnchor.MiddleCenter;
-            _nameLabel.fontStyle = FontStyle.Bold;
-            _nameLabel.color = isAlly ? new Color(0.92f, 0.85f, 0.66f, 0.90f) : new Color(0.98f, 0.80f, 0.74f, 0.96f);
+            SetupOverheadNameLabel(root.transform, barH * 1.45f + 0.08f, isAlly, isHumanTeammate);
         }
 
         private void Update()
@@ -697,10 +763,13 @@ namespace AbyssGame
                 if (cam != null) _hpBarRoot.rotation = cam.transform.rotation;
                 if (_hpBarFill != null)
                     _hpBarFill.localScale = new Vector3(Mathf.Clamp01(Hp / Mathf.Max(1f, MaxHp)), 1f, 1f);
-                if (_nameLabel != null && IsDowned)
-                    _nameLabel.text = $"{DisplayName} [GỤC - Đứng gần cứu {(int)(ReviveProgress * 100)}%]";
-                else if (_nameLabel != null)
-                    _nameLabel.text = DisplayName;
+                string finalLabel = IsDowned
+                    ? $"{DisplayName} [GỤC - Đứng gần cứu {(int)(ReviveProgress * 100)}%]"
+                    : DisplayName;
+                if (_nameLabel != null && _nameLabel.text != finalLabel)
+                    _nameLabel.text = finalLabel;
+                if (_nameShadowLabel != null && _nameShadowLabel.text != finalLabel)
+                    _nameShadowLabel.text = finalLabel;
             }
         }
 

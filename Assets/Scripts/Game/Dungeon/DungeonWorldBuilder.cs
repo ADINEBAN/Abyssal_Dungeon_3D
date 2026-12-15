@@ -472,7 +472,10 @@ namespace AbyssGame
                 bool isLocal = netActive ? (i == targetLocalSlot) : (spawned == 0);
                 if (isLocal) assignedLocal = true;
                 int heroLvl = isLocal ? GameSession.I.Profile.level : Mathf.Max(1, slot.level > 0 ? slot.level : GameSession.I.Profile.level);
-                unit.InitHero(slot.classId, slot.buildId, heroLvl, slot.playerName, isLocal, i);
+                string heroDisplayName = isLocal
+                    ? (string.IsNullOrWhiteSpace(GameSession.I.Profile.heroName) ? slot.playerName : GameSession.I.Profile.heroName)
+                    : slot.playerName;
+                unit.InitHero(slot.classId, slot.buildId, heroLvl, heroDisplayName, isLocal, i);
 
                 if (isLocal)
                 {
@@ -592,34 +595,40 @@ namespace AbyssGame
                 }
             }
 
-            // Check active room completion (Host-authoritative; wait until staggered spawns finish!)
-            if (CurrentRoomIndex >= 0 && CurrentRoomIndex < Rooms.Count)
+            // Check active room completion across ALL activated rooms (so even if a trailing Host hasn't stepped into
+            // the room activated by a forward teammate yet, clearing monsters still unlocks the room cleanly!)
+            DungeonRoomRuntime objectiveRoom = (CurrentRoomIndex >= 0 && CurrentRoomIndex < Rooms.Count) ? Rooms[CurrentRoomIndex] : null;
+            for (int rIdx = 0; rIdx < Rooms.Count; rIdx++)
             {
-                var cur = Rooms[CurrentRoomIndex];
-                if (cur.activated && !cur.cleared && !cur.spawningInProgress)
-                {
-                    cur.activeMonsters.RemoveAll(m => m == null || m.IsDead);
+                var rm = Rooms[rIdx];
+                if (!rm.activated || rm.cleared || rm.spawningInProgress) continue;
 
-                    if (cur.type == RoomType.Puzzle)
-                    {
-                        int lit = 0;
-                        foreach (var p in cur.puzzlePillars) if (p.Activated) lit++;
-                        CurrentObjective = $"{cur.title} — Kích hoạt Ấn Phong Cổ ({lit}/3) [Phím F]";
-                        if (!isRemoteClient && lit >= 3 && cur.activeMonsters.Count == 0)
-                            MarkRoomCleared(cur);
-                    }
-                    else if (cur.type == RoomType.Boss)
-                    {
+                rm.activeMonsters.RemoveAll(m => m == null || m.IsDead);
+                if (objectiveRoom == null || objectiveRoom.cleared || !objectiveRoom.activated)
+                    objectiveRoom = rm;
+
+                if (rm.type == RoomType.Puzzle)
+                {
+                    int lit = 0;
+                    foreach (var p in rm.puzzlePillars) if (p.Activated) lit++;
+                    if (rm == objectiveRoom)
+                        CurrentObjective = $"{rm.title} — Kích hoạt Ấn Phong Cổ ({lit}/3) [Phím F]";
+                    if (!isRemoteClient && lit >= 3 && rm.activeMonsters.Count == 0)
+                        MarkRoomCleared(rm);
+                }
+                else if (rm.type == RoomType.Boss)
+                {
+                    if (rm == objectiveRoom)
                         CurrentObjective = "ĐÁNH BẠI BOSS CUỐI: ABYSSAL KNIGHT!";
-                        if (!isRemoteClient && cur.activeMonsters.Count == 0)
-                            MarkRoomCleared(cur);
-                    }
-                    else
-                    {
-                        CurrentObjective = $"{cur.title} — Tiêu diệt quái còn lại: {cur.activeMonsters.Count}";
-                        if (!isRemoteClient && cur.activeMonsters.Count == 0)
-                            MarkRoomCleared(cur);
-                    }
+                    if (!isRemoteClient && rm.activeMonsters.Count == 0)
+                        MarkRoomCleared(rm);
+                }
+                else
+                {
+                    if (rm == objectiveRoom)
+                        CurrentObjective = $"{rm.title} — Tiêu diệt quái còn lại: {rm.activeMonsters.Count}";
+                    if (!isRemoteClient && rm.activeMonsters.Count == 0)
+                        MarkRoomCleared(rm);
                 }
             }
         }
@@ -640,8 +649,9 @@ namespace AbyssGame
                 return;
             }
 
-            // Lock gates during encounter & pull AI party safely inside room (2D X/Z check for both main & branch rooms!)
-            if (room.entryGate != null) room.entryGate.SetOpen(false);
+            // NEVER slam entryGate shut on activation so trailing co-op teammates can ALWAYS walk right into the fight!
+            // Only lock forward exitGate and sideGate until the room's encounter is cleared.
+            if (room.entryGate != null) room.entryGate.SetOpen(true);
             if (room.exitGate != null) room.exitGate.SetOpen(false);
             if (room.sideGate != null) room.sideGate.SetOpen(false);
 
@@ -727,7 +737,8 @@ namespace AbyssGame
                 return;
             }
 
-            if (room.entryGate != null) room.entryGate.SetOpen(false);
+            // Keep entryGate OPEN on clients too so trailing players are never trapped outside behind closed iron bars!
+            if (room.entryGate != null) room.entryGate.SetOpen(true);
             if (room.exitGate != null) room.exitGate.SetOpen(false);
             if (room.sideGate != null) room.sideGate.SetOpen(false);
 

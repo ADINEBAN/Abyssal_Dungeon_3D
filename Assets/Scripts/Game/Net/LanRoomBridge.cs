@@ -136,7 +136,14 @@ namespace AbyssGame
         public string StatusText = "Chế độ: Tổ đội Local + AI Hunter (Sẵn sàng)";
 
         public event Action OnStatusChanged;
+        public event Action<string> OnRoomNotice;
         public event Action<LobbyNetMsg, string> OnCoopMessage;
+
+        private void EmitRoomNotice(string message)
+        {
+            if (string.IsNullOrWhiteSpace(message)) return;
+            OnRoomNotice?.Invoke(message);
+        }
 
         // Direct TCP LAN state
         private TcpListener _listener;
@@ -238,10 +245,14 @@ namespace AbyssGame
 
         public void JoinOnlineRoom(string roomCode, string relayUrl = null)
         {
-            string cleanCode = (roomCode ?? "").Trim().ToUpperInvariant();
+            string raw = (roomCode ?? "").Trim();
+            var sb = new StringBuilder(raw.Length);
+            for (int i = 0; i < raw.Length; i++)
+                if (char.IsDigit(raw[i])) sb.Append(raw[i]);
+            string cleanCode = sb.Length > 0 ? sb.ToString() : raw.ToUpperInvariant();
             if (cleanCode.Length < 4)
             {
-                SetStatus("Mã phòng không hợp lệ (cần mã 6 ký tự từ Chủ phòng).");
+                SetStatus("Mã phòng không hợp lệ (cần mã 6 chữ số từ Chủ phòng).");
                 return;
             }
 
@@ -385,7 +396,11 @@ namespace AbyssGame
             for (int i = 0; i < 4; i++)
             {
                 if (GameSession.I.Party[i] != null)
+                {
                     GameSession.I.Party[i].isHuman = (i == 0);
+                    if (i == 0)
+                        GameSession.I.Party[i].playerName = GameSession.I.Profile.heroName;
+                }
             }
         }
 
@@ -663,11 +678,12 @@ namespace AbyssGame
                     }
 
                     _peerToSlot[msg.peerId] = targetSlot;
+                    string joinedName = string.IsNullOrWhiteSpace(msg.name) ? $"Hunter #{targetSlot + 1}" : msg.name.Trim();
                     GameSession.I.Party[targetSlot] = new PartySlotInfo
                     {
                         active = true,
                         isHuman = true,
-                        playerName = string.IsNullOrWhiteSpace(msg.name) ? $"Hunter #{targetSlot + 1}" : msg.name.Trim(),
+                        playerName = joinedName,
                         classId = Mathf.Clamp(msg.classId, 0, 9),
                         buildId = Mathf.Clamp(msg.buildId, 0, 2),
                         level = Mathf.Max(1, msg.level),
@@ -683,6 +699,11 @@ namespace AbyssGame
                         code = OnlineRoomCode
                     }, msg.peerId);
                     BroadcastFromHost();
+
+                    string joinNotice = $"[{joinedName}] đã tham gia phòng! ({ConnectedHumanCount}/4 Người)";
+                    EmitRoomNotice(joinNotice);
+                    SendPacketFromHost(new LobbyNetMsg { op = "notice", name = joinedName, reason = joinNotice });
+
                     SetStatus(IsOnlineRelay
                         ? $"ONLINE HOST • Mã: {OnlineRoomCode} ({ConnectedHumanCount}/4 Người)"
                         : $"LAN HOST • IP {GetLocalIPv4()}:7777 ({ConnectedHumanCount}/4 Người)");
@@ -694,14 +715,20 @@ namespace AbyssGame
                     if (_peerToSlot.TryGetValue(msg.peerId, out int leftSlot))
                     {
                         _peerToSlot.Remove(msg.peerId);
+                        string leftName = $"Slot #{leftSlot + 1}";
                         if (leftSlot >= 1 && leftSlot < 4 && GameSession.I.Party[leftSlot] != null)
                         {
                             var s = GameSession.I.Party[leftSlot];
+                            leftName = s.playerName;
                             s.isHuman = false;
                             if (!s.playerName.EndsWith("(AI)")) s.playerName += " (AI)";
                             GameSession.I.NotifyPartyChanged();
                             BroadcastFromHost();
                         }
+                        string leftNotice = $"[{leftName}] đã rời khỏi phòng.";
+                        EmitRoomNotice(leftNotice);
+                        SendPacketFromHost(new LobbyNetMsg { op = "notice", name = leftName, reason = leftNotice });
+
                         OnCoopMessage?.Invoke(new LobbyNetMsg { op = "peer_left", slot = leftSlot, peerId = msg.peerId }, rawJson);
                         SetStatus(IsOnlineRelay
                             ? $"ONLINE HOST • Mã: {OnlineRoomCode} ({ConnectedHumanCount}/4 Người)"
@@ -743,7 +770,14 @@ namespace AbyssGame
                     SetStatus(IsOnlineRelay
                         ? $"ONLINE CLIENT • Phòng {OnlineRoomCode} • Bạn là Slot #{LocalSlotIndex + 1}"
                         : $"LAN CLIENT • Bạn là Slot #{LocalSlotIndex + 1}");
+                    EmitRoomNotice($"Đã tham gia phòng {(string.IsNullOrEmpty(OnlineRoomCode) ? "LAN" : OnlineRoomCode)} thành công!");
                     GameSession.I.NotifyPartyChanged();
+                    return;
+                }
+
+                if (msg.op == "notice" && !string.IsNullOrWhiteSpace(msg.reason))
+                {
+                    EmitRoomNotice(msg.reason);
                     return;
                 }
 

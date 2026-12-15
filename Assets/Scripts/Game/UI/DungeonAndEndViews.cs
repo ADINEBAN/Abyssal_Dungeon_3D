@@ -590,6 +590,14 @@ namespace AbyssGame
             }
 
             RebuildPartyWidgets();
+            LanRoomBridge.I.OnRoomNotice += HandleRoomNoticeInDungeon;
+        }
+
+        private void HandleRoomNoticeInDungeon(string msg)
+        {
+            if (string.IsNullOrWhiteSpace(msg)) return;
+            DungeonWorldBuilder.Instance?.ShowBanner(msg, 4.0f);
+            GameAudio.I?.PlaySfx(GameSfx.Loot, 0.8f);
         }
 
         private static Image MakeTintOverlay(string name, Transform parent, Color col)
@@ -627,6 +635,8 @@ namespace AbyssGame
             HeroPlayerInput.OnToggleInventory = null;
             HeroPlayerInput.OnToggleSkills = null;
             HeroPlayerInput.OnTogglePause = null;
+            if (LanRoomBridge.I != null)
+                LanRoomBridge.I.OnRoomNotice -= HandleRoomNoticeInDungeon;
             if (_mapTex != null) Destroy(_mapTex);
         }
 
@@ -806,7 +816,8 @@ namespace AbyssGame
             if (hero != null)
             {
                 string formTag = hero.InBearForm ? " [DẠNG GẤU]" : "";
-                _heroMetaTxt.text = $"{hero.HeroClass.name.ToUpper()}{formTag} • Lv.{prof.level}";
+                string displayUser = !string.IsNullOrWhiteSpace(prof.heroName) ? prof.heroName : hero.HeroClass.name;
+                _heroMetaTxt.text = $"{displayUser} • {hero.HeroClass.name}{formTag}";
                 if (_levelBadgeTxt != null) _levelBadgeTxt.text = $"Lv.{prof.level}";
                 if (_goldTxt != null) _goldTxt.text = $"{prof.gold:N0} G";
 

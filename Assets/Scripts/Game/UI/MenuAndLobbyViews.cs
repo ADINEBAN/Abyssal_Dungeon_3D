@@ -13,6 +13,10 @@ namespace AbyssGame
     {
         private GameObject _howToModal;
         private GameObject _settingsModal;
+        private GameObject _accountModal;
+        private Text _heroInfoTitleTxt;
+        private Text _heroInfoSubTxt;
+        private Image _heroPortraitImg;
         private Transform _stageRoot;
         private GameObject _heroPreview;
         private Animator _heroAnim;
@@ -60,20 +64,30 @@ namespace AbyssGame
             Sprite curIcon = GameUIKit.GetClassIcon(p.selectedClass);
             if (curIcon != null)
             {
-                GameUIKit.MakeIcon("HeroPortrait", charPlaque.transform, curIcon,
+                _heroPortraitImg = GameUIKit.MakeIcon("HeroPortrait", charPlaque.transform, curIcon,
                     new Vector2(0.035f, 0.16f), new Vector2(0.205f, 0.84f), Vector2.zero, Vector2.zero);
             }
 
-            GameUIKit.MakeText("HeroInfoTitle", charPlaque.transform,
-                $"THỢ SĂN HIỆN TẠI: <color=#F8DC85>{p.heroName.ToUpper()}</color> (Lv.{p.level})",
+            _heroInfoTitleTxt = GameUIKit.MakeText("HeroInfoTitle", charPlaque.transform,
+                $"TÀI KHOẢN: <color=#F8DC85>{p.heroName}</color> (Lv.{p.level})",
                 14, FontStyle.Bold, GameUIKit.ColGold, TextAnchor.MiddleLeft,
-                new Vector2(0.23f, 0.54f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
+                new Vector2(0.23f, 0.54f), new Vector2(0.75f, 0.84f), Vector2.zero, Vector2.zero);
 
-            GameUIKit.MakeText("HeroInfoSub", charPlaque.transform,
+            _heroInfoSubTxt = GameUIKit.MakeText("HeroInfoSub", charPlaque.transform,
                 $"Hệ phái: <color=#EDE0BA>{curCls.name} — {curBuildName}</color>\n" +
                 $"Kho ngân: <color=#F8DC85>{p.gold:N0} Gold</color>  •  Tầng sâu nhất: <color=#F8DC85>Tầng {p.highestFloor}</color>",
                 12, FontStyle.Normal, GameUIKit.ColMuted, TextAnchor.MiddleLeft,
-                new Vector2(0.23f, 0.14f), new Vector2(0.95f, 0.54f), Vector2.zero, Vector2.zero);
+                new Vector2(0.23f, 0.14f), new Vector2(0.76f, 0.54f), Vector2.zero, Vector2.zero);
+
+            GameUIKit.MakeStyledButton("BtnAccount", charPlaque.transform, "Tài Khoản", 12, UIButtonStyle.Primary,
+                new Vector2(0.76f, 0.22f), new Vector2(0.96f, 0.78f), Vector2.zero, Vector2.zero, () =>
+                {
+                    if (_accountModal != null)
+                    {
+                        _accountModal.transform.SetAsLastSibling();
+                        _accountModal.SetActive(true);
+                    }
+                });
 
             // 7 Antique Metal Command Buttons
             float btnTop = -232f;
@@ -161,6 +175,35 @@ namespace AbyssGame
 
             BuildHowToModal(root);
             BuildSettingsModal(root);
+            _accountModal = GameUIKit.BuildAccountModal(root, RefreshHeroSummaryAfterAuth, allowSkipClose: true);
+            if (!GameSession.I.HasLoggedInAccount && _accountModal != null)
+            {
+                _accountModal.transform.SetAsLastSibling();
+                _accountModal.SetActive(true);
+            }
+        }
+
+        private void RefreshHeroSummaryAfterAuth()
+        {
+            var p = GameSession.I.Profile;
+            ClassDef curCls = GameDB.GetClass(p.selectedClass);
+            string curBuildName = curCls.builds[Mathf.Clamp(p.selectedBuild, 0, curCls.builds.Length - 1)];
+            if (_heroInfoTitleTxt != null)
+                _heroInfoTitleTxt.text = $"TÀI KHOẢN: <color=#F8DC85>{p.heroName}</color> (Lv.{p.level})";
+            if (_heroInfoSubTxt != null)
+                _heroInfoSubTxt.text = $"Hệ phái: <color=#EDE0BA>{curCls.name} — {curBuildName}</color>\n" +
+                    $"Kho ngân: <color=#F8DC85>{p.gold:N0} Gold</color>  •  Tầng sâu nhất: <color=#F8DC85>Tầng {p.highestFloor}</color>";
+            if (_heroPortraitImg != null)
+                _heroPortraitImg.sprite = GameUIKit.GetClassIcon(p.selectedClass);
+
+            if (_stageRoot != null)
+            {
+                if (_heroPreview != null) Destroy(_heroPreview);
+                _heroPreview = CharacterVisualFactory.BuildHeroVisual(curCls, _stageRoot, out _heroAnim, p.selectedBuild);
+                _heroPreview.transform.position = new Vector3(1.35f, 0.02f, -0.55f);
+                _heroPreview.transform.rotation = Quaternion.Euler(0f, -162f, 0f);
+                SetSafeLobbyBool(_heroAnim, true);
+            }
         }
 
         private void Build3DMenuStage()
@@ -288,6 +331,10 @@ namespace AbyssGame
         private InputField _roomCodeInput;
         private InputField _relayUrlInput;
         private InputField _ipInput;
+        private GameObject _accountModal;
+        private GameObject _joinNoticeBox;
+        private Text _joinNoticeTxt;
+        private float _joinNoticeTimer;
         private readonly GameObject[] _slotCards = new GameObject[4];
         private readonly Image[] _slotPortraits = new Image[4];
         private readonly Text[] _slotTitleTxts = new Text[4];
@@ -313,15 +360,36 @@ namespace AbyssGame
             GameUIKit.MakeIcon("TopCrest", top.transform, GameUIKit.GetIcon("crown"),
                 new Vector2(0f, 0.16f), new Vector2(0f, 0.84f), new Vector2(18f, 0f), new Vector2(64f, 0f));
 
-            _roomHeaderTxt = GameUIKit.MakeText("RoomTitle", top.transform, "", 23, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0f), new Vector2(0.54f, 1f), new Vector2(74f, 0f), Vector2.zero);
+            _roomHeaderTxt = GameUIKit.MakeText("RoomTitle", top.transform, "", 22, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0f), new Vector2(0.46f, 1f), new Vector2(74f, 0f), Vector2.zero);
 
-            _netStatusTxt = GameUIKit.MakeText("NetStatus", top.transform, "", 14, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleRight,
-                new Vector2(0.50f, 0f), new Vector2(0.83f, 1f), Vector2.zero, new Vector2(-14f, 0f));
+            _netStatusTxt = GameUIKit.MakeText("NetStatus", top.transform, "", 13, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleRight,
+                new Vector2(0.44f, 0f), new Vector2(0.73f, 1f), Vector2.zero, new Vector2(-12f, 0f));
 
-            GameUIKit.MakeStyledButton("BackMenu", top.transform, "← MAIN MENU", 15, UIButtonStyle.Secondary,
-                new Vector2(0.84f, 0.16f), new Vector2(0.985f, 0.84f), Vector2.zero, Vector2.zero,
+            GameUIKit.MakeStyledButton("BtnLobbyAcc", top.transform, "TÀI KHOẢN", 13, UIButtonStyle.Primary,
+                new Vector2(0.74f, 0.16f), new Vector2(0.845f, 0.84f), Vector2.zero, Vector2.zero, () =>
+                {
+                    if (_accountModal != null)
+                    {
+                        _accountModal.transform.SetAsLastSibling();
+                        _accountModal.SetActive(true);
+                    }
+                });
+
+            GameUIKit.MakeStyledButton("BackMenu", top.transform, "← MAIN MENU", 14, UIButtonStyle.Secondary,
+                new Vector2(0.855f, 0.16f), new Vector2(0.985f, 0.84f), Vector2.zero, Vector2.zero,
                 () => GameSession.GoToScene("MainMenu"));
+
+            // Prominent Top-Center Join/Leave Notification Toast Banner
+            var noticeImg = GameUIKit.MakeStyledPanel("LobbyJoinNotice", root, UIPanelStyle.Notification,
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-310f, -152f), new Vector2(310f, -96f),
+                null, GameUIKit.ColGoldBright);
+            noticeImg.raycastTarget = false;
+            _joinNoticeBox = noticeImg.gameObject;
+            _joinNoticeTxt = GameUIKit.MakeText("NoticeTxt", noticeImg.transform, "", 16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(20f, 10f), new Vector2(-20f, -10f));
+            _joinNoticeTxt.raycastTarget = false;
+            _joinNoticeBox.SetActive(false);
 
             // Left Party & Room Command Panel (UI_Panel_Lobby)
             var left = GameUIKit.MakeStyledPanel("LeftControls", root, UIPanelStyle.Lobby,
@@ -355,17 +423,18 @@ namespace AbyssGame
                     RefreshUI();
                 });
 
-            // Row 2: Active Online Code Display + Join by 6-char Code
+            // Row 2: Active Online Code Display + Join by 6-digit numeric Code
             var codeBg = GameUIKit.MakeStyledPanel("RoomCodeBox", left.transform, UIPanelStyle.Inventory,
                 new Vector2(0.045f, 1f), new Vector2(0.545f, 1f), new Vector2(0f, -136f), new Vector2(0f, -96f));
-            var codePh = GameUIKit.MakeText("Placeholder", codeBg.transform, "Nhập mã phòng (VD: AB4K9Z)", 12, FontStyle.Italic, new Color(0.65f, 0.60f, 0.50f, 0.72f), TextAnchor.MiddleCenter,
+            var codePh = GameUIKit.MakeText("Placeholder", codeBg.transform, "Nhập mã số (VD: 482916)", 12, FontStyle.Italic, new Color(0.65f, 0.60f, 0.50f, 0.72f), TextAnchor.MiddleCenter,
                 Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
-            var codeTxt = GameUIKit.MakeText("Text", codeBg.transform, "", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+            var codeTxt = GameUIKit.MakeText("Text", codeBg.transform, "", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
                 Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
             _roomCodeInput = codeBg.gameObject.AddComponent<InputField>();
             _roomCodeInput.textComponent = codeTxt;
             _roomCodeInput.placeholder = codePh;
-            _roomCodeInput.characterLimit = 8;
+            _roomCodeInput.contentType = InputField.ContentType.IntegerNumber;
+            _roomCodeInput.characterLimit = 6;
 
             GameUIKit.MakeStyledButton("JoinOnline", left.transform, "Vào Phòng Online", 13, UIButtonStyle.Primary,
                 new Vector2(0.560f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -136f), new Vector2(0f, -96f), () =>
@@ -585,8 +654,10 @@ namespace AbyssGame
                 _readyIcons[i] = btnIc;
             }
 
+            _accountModal = GameUIKit.BuildAccountModal(root, RefreshUI, allowSkipClose: true);
             GameSession.I.OnPartyChanged += RefreshUI;
             LanRoomBridge.I.OnStatusChanged += RefreshStatusTextOnly;
+            LanRoomBridge.I.OnRoomNotice += ShowJoinNotice;
             RefreshUI();
         }
 
@@ -595,7 +666,30 @@ namespace AbyssGame
             if (GameSession.I != null)
                 GameSession.I.OnPartyChanged -= RefreshUI;
             if (LanRoomBridge.I != null)
+            {
                 LanRoomBridge.I.OnStatusChanged -= RefreshStatusTextOnly;
+                LanRoomBridge.I.OnRoomNotice -= ShowJoinNotice;
+            }
+        }
+
+        private void ShowJoinNotice(string msg)
+        {
+            if (string.IsNullOrWhiteSpace(msg) || _joinNoticeBox == null || _joinNoticeTxt == null) return;
+            _joinNoticeTxt.text = msg;
+            _joinNoticeBox.transform.SetAsLastSibling();
+            _joinNoticeBox.SetActive(true);
+            _joinNoticeTimer = 4.5f;
+            GameAudio.I?.PlaySfx(GameSfx.Loot, 0.85f);
+        }
+
+        private void Update()
+        {
+            if (_joinNoticeTimer > 0f)
+            {
+                _joinNoticeTimer -= Time.unscaledDeltaTime;
+                if (_joinNoticeTimer <= 0f && _joinNoticeBox != null)
+                    _joinNoticeBox.SetActive(false);
+            }
         }
 
         private void RefreshStatusTextOnly()
