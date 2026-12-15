@@ -42,33 +42,34 @@ namespace AbyssGame
         private static readonly Dictionary<int, Sprite> _classIcons = new Dictionary<int, Sprite>();
 
         // =====================================================================
-        // OFFICIAL COLOR SYSTEM: GLOOMY DARK GOTHIC – OBSIDIAN SLATE & TARNISHED GOLD
+        // OFFICIAL COLOR SYSTEM: ANCIENT MEDIEVAL RELIQUARY – SMOKED UMBER, FORGED IRON & TARNISHED BRONZE
         // =====================================================================
-        public static readonly Color ColBgDark      = new Color(0.035f, 0.035f, 0.052f, 0.97f);  // #09090D Abyssal Void Obsidian
-        public static readonly Color ColPanel       = new Color(0.068f, 0.064f, 0.092f, 0.97f);  // #111017 Soot-Darkened Crypt Slate
-        public static readonly Color ColCard        = new Color(0.095f, 0.090f, 0.128f, 0.97f);  // #181721 Shadowed Basalt Plate
-        public static readonly Color ColGold        = new Color(0.78f, 0.63f, 0.34f, 1.00f);     // #C7A157 Tarnished Antique Gold
-        public static readonly Color ColGoldBright  = new Color(0.93f, 0.82f, 0.54f, 1.00f);     // #EDD18A Candlelit Relic Gold
-        public static readonly Color ColBronze      = new Color(0.55f, 0.43f, 0.24f, 1.00f);     // #8C6E3D Weathered Crypt Bronze
-        public static readonly Color ColIron        = new Color(0.13f, 0.125f, 0.168f, 0.97f);   // #21202B Cold Forged Iron
-        public static readonly Color ColParchment   = new Color(0.91f, 0.87f, 0.79f, 1.00f);     // #E8DEC9 Pale Bone-Parchment Text
-        public static readonly Color ColAccent      = new Color(0.68f, 0.48f, 0.20f, 1.00f);     // #AD7A33 Burnished Dark Amber
-        public static readonly Color ColGreen       = new Color(0.24f, 0.56f, 0.30f, 1.00f);     // #3D8F4D Muted Emerald Seal
-        public static readonly Color ColDanger      = new Color(0.62f, 0.14f, 0.15f, 1.00f);     // #9E2426 Dried Blood Crimson
-        public static readonly Color ColMuted       = new Color(0.64f, 0.61f, 0.58f, 1.00f);     // #A39C94 Ashen Pewter
+        public static readonly Color ColBgDark      = new Color(0.055f, 0.042f, 0.032f, 0.97f);  // #0E0B08 Charred Crypt Timber
+        public static readonly Color ColPanel       = new Color(0.105f, 0.082f, 0.060f, 0.97f);  // #1B150F Aged Smoked-Umber Stone
+        public static readonly Color ColCard        = new Color(0.145f, 0.112f, 0.082f, 0.97f);  // #251C15 Weathered Oak & Iron Plaque
+        public static readonly Color ColGold        = new Color(0.76f, 0.60f, 0.31f, 1.00f);     // #C2994F Tarnished Antique Bronze-Gold
+        public static readonly Color ColGoldBright  = new Color(0.92f, 0.80f, 0.51f, 1.00f);     // #EBCC82 Candlelit Relic Gold
+        public static readonly Color ColBronze      = new Color(0.54f, 0.40f, 0.22f, 1.00f);     // #8A6638 Oxidized Cathedral Bronze
+        public static readonly Color ColIron        = new Color(0.16f, 0.13f, 0.10f, 0.97f);     // #29211A Hammered Dark Iron
+        public static readonly Color ColParchment   = new Color(0.91f, 0.85f, 0.74f, 1.00f);     // #E8D9BD Aged Vellum-Parchment Ink
+        public static readonly Color ColAccent      = new Color(0.66f, 0.45f, 0.19f, 1.00f);     // #A87330 Burnished Dark Amber
+        public static readonly Color ColGreen       = new Color(0.32f, 0.58f, 0.34f, 1.00f);     // #529457 Muted Herbal Wax Seal
+        public static readonly Color ColDanger      = new Color(0.58f, 0.15f, 0.14f, 1.00f);     // #942624 Dried Crimson Wax
+        public static readonly Color ColMuted       = new Color(0.64f, 0.58f, 0.50f, 1.00f);     // #A39480 Weathered Ash-Sepia
 
         // =====================================================================
-        // TYPOGRAPHY SYSTEM (Title Serif + Body Sans with Full Vietnamese Support)
+        // TYPOGRAPHY SYSTEM (Authentic Medieval Serif Fonts with Full Vietnamese Diacritics)
         // =====================================================================
         public static Font TitleFont
         {
             get
             {
                 if (_titleFont != null) return _titleFont;
-                _titleFont = Resources.Load<Font>("UI/Fonts/GothicTitle");
+                _titleFont = Resources.Load<Font>("UI/Fonts/GothicTitle")
+                             ?? Resources.Load<Font>("UI/Fonts/AncientDisplay");
                 if (_titleFont == null)
                 {
-                    try { _titleFont = Font.CreateDynamicFontFromOSFont(new[] { "Cinzel", "Palatino Linotype", "Georgia", "Times New Roman" }, 24); }
+                    try { _titleFont = Font.CreateDynamicFontFromOSFont(new[] { "Palatino Linotype", "Georgia", "Times New Roman" }, 24); }
                     catch { /* ignore */ }
                 }
                 if (_titleFont == null) _titleFont = DefaultFont;
@@ -81,10 +82,13 @@ namespace AbyssGame
             get
             {
                 if (_bodyFont != null) return _bodyFont;
-                _bodyFont = Resources.Load<Font>("UI/Fonts/GothicBody");
+                // Prefer AncientDisplay (GNG Alegreya medieval serif with full Vietnamese glyphs) over modern Windows Segoe UI!
+                _bodyFont = Resources.Load<Font>("UI/Fonts/AncientDisplay")
+                            ?? Resources.Load<Font>("UI/Fonts/GothicTitle")
+                            ?? Resources.Load<Font>("UI/Fonts/GothicBody");
                 if (_bodyFont == null)
                 {
-                    try { _bodyFont = Font.CreateDynamicFontFromOSFont(new[] { "Noto Sans", "Inter", "Segoe UI", "Arial" }, 16); }
+                    try { _bodyFont = Font.CreateDynamicFontFromOSFont(new[] { "Palatino Linotype", "Georgia", "Times New Roman" }, 16); }
                     catch { /* ignore */ }
                 }
                 if (_bodyFont == null) _bodyFont = Resources.GetBuiltinResource<Font>("LegacyRuntime.ttf");
@@ -131,14 +135,14 @@ namespace AbyssGame
         public static Sprite GetPanelSprite(UIPanelStyle style)
         {
             string name = "UI_Panel_" + style;
-            return LoadSlicedSprite("UI/Panels/" + name, new Vector4(32, 32, 32, 32))
-                   ?? LoadSlicedSprite("UI/panel_frame", new Vector4(32, 32, 32, 32));
+            return LoadSlicedSprite("UI/Panels/" + name, new Vector4(24, 24, 24, 24))
+                   ?? LoadSlicedSprite("UI/panel_frame", new Vector4(24, 24, 24, 24));
         }
 
         public static Sprite GetButtonSprite(UIButtonStyle style)
         {
             string name = "Btn_" + style;
-            return LoadSlicedSprite("UI/Buttons/" + name, new Vector4(24, 20, 24, 20));
+            return LoadSlicedSprite("UI/Buttons/" + name, new Vector4(16, 14, 16, 14));
         }
 
         public static Sprite GetDecorSprite(string name, Vector4 border = default)
@@ -283,35 +287,37 @@ namespace AbyssGame
             // If transparent/invisible container, preserve alpha
             if (legacyBg.a < 0.05f) return legacyBg;
 
-            // Detect legacy flat dark-purple/navy tints and convert to warm white/amber multiplier for the textured 9-slice sprite
+            // Convert dark/navy legacy panel colors into warm antique-parchment multiplier so hammered bronze textures stay warm & weathered
             bool wasDarkPanel = (legacyBg.r < 0.30f && legacyBg.g < 0.30f && legacyBg.b < 0.48f);
             if (wasDarkPanel)
-                return new Color(0.95f, 0.95f, 1.0f, Mathf.Max(0.95f, legacyBg.a));
+                return new Color(1.00f, 0.96f, 0.90f, Mathf.Max(0.95f, legacyBg.a));
 
-            // Otherwise blend the requested tint gently with the underlying Gloomy Gothic texture
             return new Color(
-                Mathf.Lerp(0.80f, 0.98f, legacyBg.r),
-                Mathf.Lerp(0.80f, 0.98f, legacyBg.g),
-                Mathf.Lerp(0.84f, 1.00f, legacyBg.b),
+                Mathf.Lerp(0.86f, 1.00f, legacyBg.r),
+                Mathf.Lerp(0.83f, 0.96f, legacyBg.g),
+                Mathf.Lerp(0.78f, 0.91f, legacyBg.b),
                 Mathf.Max(0.93f, legacyBg.a));
         }
 
         /// <summary>
-        /// Adds non-raycast gloomy dark Gothic top & bottom shadow framing bars on 3D Sanctuary/Menu canvases.
+        /// Adds plain non-raycast dark atmospheric shadow vignette strips on 3D Sanctuary/Menu canvases
+        /// (explicitly WITHOUT 9-slice bronze panel frames!).
         /// </summary>
         public static void MakeSanctuaryAtmosphericVignette(Transform canvasRoot)
         {
-            var topVig = MakePanel("GothicTopShadow", canvasRoot,
-                new Vector2(0f, 0.86f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero,
-                new Color(0.02f, 0.02f, 0.035f, 0.58f));
+            var topRt = MakeRect("GothicTopShadow", canvasRoot,
+                new Vector2(0f, 0.88f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+            var topVig = topRt.gameObject.AddComponent<Image>();
+            topVig.color = new Color(0.03f, 0.02f, 0.015f, 0.45f);
             topVig.raycastTarget = false;
-            topVig.transform.SetAsFirstSibling();
+            topRt.SetAsFirstSibling();
 
-            var botVig = MakePanel("GothicBottomShadow", canvasRoot,
-                new Vector2(0f, 0f), new Vector2(1f, 0.14f), Vector2.zero, Vector2.zero,
-                new Color(0.02f, 0.02f, 0.035f, 0.62f));
+            var botRt = MakeRect("GothicBottomShadow", canvasRoot,
+                new Vector2(0f, 0f), new Vector2(1f, 0.12f), Vector2.zero, Vector2.zero);
+            var botVig = botRt.gameObject.AddComponent<Image>();
+            botVig.color = new Color(0.03f, 0.02f, 0.015f, 0.48f);
             botVig.raycastTarget = false;
-            botVig.transform.SetAsFirstSibling();
+            botRt.SetAsFirstSibling();
         }
 
         public static Image MakeStyledPanel(
@@ -340,19 +346,20 @@ namespace AbyssGame
                 img.color = tintOverride ?? ColPanel;
             }
 
-            Color outCol = borderOutlineColor ?? (style == UIPanelStyle.Ornate || style == UIPanelStyle.Dialog
-                ? new Color(ColGold.r, ColGold.g, ColGold.b, 0.65f)
-                : new Color(ColBronze.r, ColBronze.g, ColBronze.b, 0.45f));
+            // Subtle dark forged iron contour shadow (lets the hand-hammered 9-slice bronze bevel read organically instead of flat yellow vectors!)
+            Color outCol = borderOutlineColor.HasValue
+                ? Color.Lerp(new Color(0.06f, 0.04f, 0.02f, 0.82f), borderOutlineColor.Value, 0.28f)
+                : new Color(0.05f, 0.035f, 0.02f, 0.85f);
 
             var outline = rt.gameObject.AddComponent<Outline>();
             outline.effectColor = outCol;
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            outline.effectDistance = new Vector2(1.2f, -1.2f);
 
             var shadow = rt.gameObject.AddComponent<Shadow>();
-            shadow.effectColor = new Color(0f, 0f, 0f, 0.72f);
-            shadow.effectDistance = new Vector2(3.5f, -4.5f);
+            shadow.effectColor = new Color(0f, 0f, 0f, 0.80f);
+            shadow.effectDistance = new Vector2(4.0f, -5.0f);
 
-            // Ancient Gothic Luxury surface relief & filigree corner brackets
+            // Ancient Gothic weathered stone relief & sculpted antique-bronze corner clasps
             AddAncientGothicPanelDecor(rt, style);
 
             return img;
@@ -362,7 +369,7 @@ namespace AbyssGame
         {
             if (panelRt == null) return;
 
-            // 1. Non-stretched tiled weathered stone & parchment relief inside the frame
+            // 1. Non-stretched tiled weathered cracked-slate & dark vellum surface strictly inside the 11px bronze rim
             Sprite surfaceSp = GetDecorSprite("Panel_Ancient_Surface");
             if (surfaceSp != null)
             {
@@ -370,37 +377,25 @@ namespace AbyssGame
                 var surfImg = surfRt.gameObject.AddComponent<Image>();
                 surfImg.sprite = surfaceSp;
                 surfImg.type = Image.Type.Tiled;
-                surfImg.pixelsPerUnitMultiplier = 1.25f;
-                surfImg.color = new Color(1f, 0.94f, 0.82f, 0.24f);
+                surfImg.pixelsPerUnitMultiplier = 1.15f;
+                surfImg.color = new Color(0.96f, 0.88f, 0.74f, 0.25f);
                 surfImg.raycastTarget = false;
             }
 
-            // 2. Inner recessed antique bronze-gold filigree rim
-            var rimRt = MakeRect("_GothicDecor_InnerRim", panelRt, Vector2.zero, Vector2.one, new Vector2(7f, 7f), new Vector2(-7f, -7f));
-            var rimImg = rimRt.gameObject.AddComponent<Image>();
-            rimImg.color = new Color(0f, 0f, 0f, 0f);
-            rimImg.raycastTarget = false;
-            var rimOutline = rimRt.gameObject.AddComponent<Outline>();
-            rimOutline.effectColor = (style == UIPanelStyle.Ornate || style == UIPanelStyle.Dialog)
-                ? new Color(ColGold.r, ColGold.g, ColGold.b, 0.42f)
-                : new Color(ColBronze.r, ColBronze.g, ColBronze.b, 0.30f);
-            rimOutline.effectDistance = new Vector2(1f, -1f);
-
-            // 3. 4 Non-stretched sculpted antique-gold Gothic corner brackets on major panels
+            // 2. Sculpted antique-bronze Gothic corner clasps ONLY on large main container panels
+            // (skipped on compact Character/Inventory/Notification/Standard cards so corner art never crowds titles!)
             bool addCornerBrackets = style == UIPanelStyle.Ornate
                                   || style == UIPanelStyle.Dialog
-                                  || style == UIPanelStyle.Character
-                                  || style == UIPanelStyle.Inventory
                                   || style == UIPanelStyle.SkillTree
                                   || style == UIPanelStyle.Lobby;
             Sprite cornerSp = addCornerBrackets ? GetDecorSprite("Corner_Gothic_Filigree") : null;
             if (cornerSp != null)
             {
-                float cSize = (style == UIPanelStyle.Dialog || style == UIPanelStyle.Ornate) ? 30f : 24f;
-                CreateCornerFiligree("_GothicDecor_CornerTL", panelRt, cornerSp, new Vector2(0f, 1f), new Vector2(3f, -3f - cSize), new Vector2(3f + cSize, -3f), new Vector3(1f, 1f, 1f));
-                CreateCornerFiligree("_GothicDecor_CornerTR", panelRt, cornerSp, new Vector2(1f, 1f), new Vector2(-3f - cSize, -3f - cSize), new Vector2(-3f, -3f), new Vector3(-1f, 1f, 1f));
-                CreateCornerFiligree("_GothicDecor_CornerBL", panelRt, cornerSp, new Vector2(0f, 0f), new Vector2(3f, 3f), new Vector2(3f + cSize, 3f + cSize), new Vector3(1f, -1f, 1f));
-                CreateCornerFiligree("_GothicDecor_CornerBR", panelRt, cornerSp, new Vector2(1f, 0f), new Vector2(-3f - cSize, 3f), new Vector2(-3f, 3f + cSize), new Vector3(-1f, -1f, 1f));
+                float cSize = (style == UIPanelStyle.Dialog) ? 24f : 18f;
+                CreateCornerFiligree("_GothicDecor_CornerTL", panelRt, cornerSp, new Vector2(0f, 1f), new Vector2(1f, -1f - cSize), new Vector2(1f + cSize, -1f), new Vector3(1f, 1f, 1f));
+                CreateCornerFiligree("_GothicDecor_CornerTR", panelRt, cornerSp, new Vector2(1f, 1f), new Vector2(-1f - cSize, -1f - cSize), new Vector2(-1f, -1f), new Vector3(-1f, 1f, 1f));
+                CreateCornerFiligree("_GothicDecor_CornerBL", panelRt, cornerSp, new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(1f + cSize, 1f + cSize), new Vector3(1f, -1f, 1f));
+                CreateCornerFiligree("_GothicDecor_CornerBR", panelRt, cornerSp, new Vector2(1f, 0f), new Vector2(-1f - cSize, 1f), new Vector2(-1f, 1f + cSize), new Vector3(-1f, -1f, 1f));
             }
         }
 
@@ -564,13 +559,15 @@ namespace AbyssGame
             }
 
             var outline = rt.gameObject.AddComponent<Outline>();
-            Color outCol = style == UIButtonStyle.Primary || style == UIButtonStyle.Selected
-                ? new Color(ColGoldBright.r, ColGoldBright.g, ColGoldBright.b, 0.85f)
-                : (style == UIButtonStyle.Danger
-                    ? new Color(0.92f, 0.42f, 0.32f, 0.8f)
-                    : new Color(ColBronze.r, ColBronze.g, ColBronze.b, 0.7f));
+            Color outCol = style == UIButtonStyle.Selected
+                ? new Color(ColGoldBright.r, ColGoldBright.g, ColGoldBright.b, 0.62f)
+                : (style == UIButtonStyle.Primary
+                    ? new Color(ColGold.r, ColGold.g, ColGold.b, 0.42f)
+                    : (style == UIButtonStyle.Danger
+                        ? new Color(0.68f, 0.24f, 0.20f, 0.62f)
+                        : new Color(0.06f, 0.04f, 0.02f, 0.80f)));
             outline.effectColor = outCol;
-            outline.effectDistance = new Vector2(1.5f, -1.5f);
+            outline.effectDistance = new Vector2(1.2f, -1.2f);
 
             var btn = rt.gameObject.AddComponent<Button>();
             btn.targetGraphic = img;
@@ -578,9 +575,9 @@ namespace AbyssGame
             float textLeft = 10f;
             if (leftIcon != null)
             {
-                var ic = MakeIcon("BtnIcon", rt, leftIcon, new Vector2(0f, 0.14f), new Vector2(0f, 0.86f), new Vector2(10f, 0f), new Vector2(42f, 0f));
+                var ic = MakeIcon("BtnIcon", rt, leftIcon, new Vector2(0f, 0.18f), new Vector2(0f, 0.82f), new Vector2(12f, 0f), new Vector2(40f, 0f));
                 ic.raycastTarget = false;
-                textLeft = 46f;
+                textLeft = 44f;
             }
 
             Color txtCol = style == UIButtonStyle.Primary || style == UIButtonStyle.Selected
@@ -591,7 +588,7 @@ namespace AbyssGame
             if (!string.IsNullOrEmpty(label))
             {
                 lbl = MakeText("Label", rt, label, fontSize, FontStyle.Bold, txtCol, TextAnchor.MiddleCenter,
-                    Vector2.zero, Vector2.one, new Vector2(textLeft, 2f), new Vector2(-10f, -2f));
+                    Vector2.zero, Vector2.one, new Vector2(textLeft, 4f), new Vector2(-10f, -4f));
                 lbl.raycastTarget = false;
             }
 
@@ -756,20 +753,20 @@ namespace AbyssGame
 
                 MakeText("HeroTitle", idCard.transform,
                     $"{p.heroName} — {cls.name.ToUpper()} (Lv.{p.level})",
-                    17, FontStyle.Bold, ColGoldBright, TextAnchor.UpperLeft,
-                    new Vector2(0.30f, 0.50f), new Vector2(0.97f, 0.92f), Vector2.zero, Vector2.zero);
+                    16, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
+                    new Vector2(0.30f, 0.52f), new Vector2(0.95f, 0.86f), Vector2.zero, Vector2.zero);
 
                 MakeText("HeroSub", idCard.transform,
                     $"Vai trò: {cls.roleText}  •  Giáp: {archTag} (+15%)\nEXP: {p.exp:0}/{GameDB.ExpToNext(p.level):0}  •  Vàng: <color=#F8DC85>{p.gold} G</color>  •  Bình máu: {p.potions}",
-                    13, FontStyle.Normal, ColParchment, TextAnchor.LowerLeft,
-                    new Vector2(0.30f, 0.08f), new Vector2(0.97f, 0.54f), Vector2.zero, Vector2.zero);
+                    12, FontStyle.Normal, ColParchment, TextAnchor.MiddleLeft,
+                    new Vector2(0.30f, 0.12f), new Vector2(0.95f, 0.54f), Vector2.zero, Vector2.zero);
 
                 // Detailed Combat Attributes Box
                 var attrBox = MakeStyledPanel("AttrTable", colChar.transform, UIPanelStyle.Standard,
                     new Vector2(0.04f, 0.44f), new Vector2(0.96f, 0.78f), Vector2.zero, Vector2.zero);
 
-                MakeText("AttrHeader", attrBox.transform, "CHỈ SỐ CHIẾN ĐẤU & CỘNG THÊM TRANG BỊ", 14, FontStyle.Bold, ColGold, TextAnchor.MiddleLeft,
-                    new Vector2(0.04f, 0.83f), new Vector2(0.96f, 0.98f), Vector2.zero, Vector2.zero);
+                MakeText("AttrHeader", attrBox.transform, "CHỈ SỐ CHIẾN ĐẤU & CỘNG THÊM TRANG BỊ", 13, FontStyle.Bold, ColGold, TextAnchor.MiddleLeft,
+                    new Vector2(0.05f, 0.80f), new Vector2(0.95f, 0.93f), Vector2.zero, Vector2.zero);
 
                 float eqHp = 0f, eqAtk = 0f, eqDef = 0f, eqCrit = 0f;
                 foreach (var eq in p.equipped)
@@ -927,13 +924,13 @@ namespace AbyssGame
                     float scaleMult = 1f + 0.15f * (rank - 1);
                     MakeText("SkTitle", node.transform,
                         $"[{hotkeys[k]}] {sk.name}  {typeTag}  •  <color=#F8DC85>Cấp {rank}/5</color>",
-                        14, FontStyle.Bold, sk.color, TextAnchor.UpperLeft,
-                        new Vector2(0.18f, 0.56f), new Vector2(0.75f, 0.92f), Vector2.zero, Vector2.zero);
+                        13, FontStyle.Bold, sk.color, TextAnchor.MiddleLeft,
+                        new Vector2(0.18f, 0.56f), new Vector2(0.75f, 0.87f), Vector2.zero, Vector2.zero);
 
                     MakeText("SkDesc", node.transform,
                         $"{sk.desc}\n<size=11><color=#BDA685>Hồi chiêu: {sk.cooldown:0.#}s  |  Mana: {sk.mana:0}  |  Uy lực: {(sk.power * scaleMult * 100f):0}% ATK</color></size>",
-                        12, FontStyle.Normal, ColParchment, TextAnchor.LowerLeft,
-                        new Vector2(0.18f, 0.22f), new Vector2(0.75f, 0.60f), Vector2.zero, Vector2.zero);
+                        12, FontStyle.Normal, ColParchment, TextAnchor.MiddleLeft,
+                        new Vector2(0.18f, 0.22f), new Vector2(0.75f, 0.58f), Vector2.zero, Vector2.zero);
 
                     // Rank Progress Bar (1..5 runes)
                     var progBar = MakeBar("RankBar", node.transform, isUlt ? ColGold : ColAccent,
@@ -1166,7 +1163,7 @@ namespace AbyssGame
             MakeIcon("SetIc", img.transform, GetIcon("settings"),
                 new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -58f), new Vector2(66f, -20f));
 
-            MakeText("Title", img.transform, "CỔ ĐÀI THIẾT LẬP ĐỒ HỌA THÍCH ỨNG & ÂM THANH (URP 12.1.7)", 22, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
+            MakeText("Title", img.transform, "CỔ ĐÀI ĐIỀU CHỈNH HÌNH ẢNH & ÂM THANH", 23, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
                 new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(76f, -62f), new Vector2(-24f, -14f));
 
             MakeGothicDivider("SetDiv", img.transform,
@@ -1176,6 +1173,19 @@ namespace AbyssGame
 
             Text telemetryTxt = null;
             Action rebuildUI = null;
+
+            string GetVietnameseTierName(GraphicsQualityTier tier)
+            {
+                switch (tier)
+                {
+                    case GraphicsQualityTier.Low:       return "THẤP";
+                    case GraphicsQualityTier.Medium:    return "TRUNG BÌNH";
+                    case GraphicsQualityTier.High:      return "CAO";
+                    case GraphicsQualityTier.Ultra:     return "CỰC CAO";
+                    case GraphicsQualityTier.Cinematic: return "ĐIỆN ẢNH";
+                    default:                            return tier.ToString().ToUpper();
+                }
+            }
 
             rebuildUI = () =>
             {
@@ -1187,29 +1197,29 @@ namespace AbyssGame
                 var s = gm != null && gm.SettingsData != null ? gm.SettingsData : new UserGraphicsSettingsData();
                 var curTier = gm != null ? gm.CurrentTier : hw.staticRecommendedTier;
 
-                // 1. Hardware & Real-Time Performance Monitor Plaque (Top: y = 0.81 .. 1.00)
+                // 1. Antique Relic Hardware & Performance Ledger Plaque (Top: y = 0.82 .. 1.00)
                 var hwBox = MakeStyledPanel("HardwarePlaque", content, UIPanelStyle.Character,
-                    new Vector2(0f, 0.81f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
+                    new Vector2(0f, 0.82f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
 
                 string memType = hw.isIntegratedOrSharedMemory
-                    ? $"RAM dùng chung (Báo cáo: {hw.reportedVramMB} MB • Ngân sách an toàn: ~{hw.estimatedDedicatedVramMB} MB)"
-                    : $"VRAM rời: {hw.reportedVramMB} MB (RAM hệ thống: {hw.systemRamMB} MB)";
+                    ? $"Bộ nhớ chia sẻ ({hw.reportedVramMB} MB • Khả dụng an toàn ~{hw.estimatedDedicatedVramMB} MB)"
+                    : $"Bộ nhớ đồ họa rời {hw.reportedVramMB} MB (RAM {hw.systemRamMB} MB)";
 
                 telemetryTxt = MakeText("HwInfo", hwBox.transform,
-                    $"<color=#F8DC85>PHẦN CỨNG:</color> {hw.gpuName} ({hw.graphicsApi}) • CPU: {hw.cpuCores} nhân @ {hw.cpuFrequencyMHz} MHz\n" +
-                    $"• Bộ nhớ: <color=#EDE0BA>{memType}</color>\n" +
-                    $"• Khuyến nghị Tự động: <color=#78E888>{hw.staticRecommendedTier.ToString().ToUpper()}</color> — {hw.recommendationSummary}",
-                    12, FontStyle.Normal, ColParchment, TextAnchor.MiddleLeft,
-                    new Vector2(0.02f, 0.05f), new Vector2(0.98f, 0.95f), Vector2.zero, Vector2.zero);
+                    $"<color=#EBCC82>BẢNG KHÍ CỤ:</color> {hw.gpuName}  •  {hw.cpuCores} nhân\n" +
+                    $"• {memType}\n" +
+                    $"• Mức khuyến nghị cho máy: <color=#A6D68E>{GetVietnameseTierName(hw.staticRecommendedTier)}</color> — {hw.recommendationSummary}",
+                    13, FontStyle.Normal, ColParchment, TextAnchor.MiddleLeft,
+                    new Vector2(0.025f, 0.06f), new Vector2(0.975f, 0.94f), Vector2.zero, Vector2.zero);
 
-                // 2. Control #1: Graphics Preset (Low / Medium / High / Ultra / Cinematic) + Auto-Detect (y = 0.66 .. 0.79)
+                // 2. Graphics Quality Tier Presets + Auto-Detect (y = 0.65 .. 0.80)
                 MakeText("PresetHdr", content,
-                    $"1. CẤU HÌNH TỔNG THỂ (PRESET) — {(s.hasUserManualSelection ? "<color=#F8DC85>Chế độ Thủ công</color>" : "<color=#78E888>Chế độ Khuyến nghị</color>")} (★ = Khuyến nghị cho máy bạn):",
+                    $"CHẤT LƯỢNG HÌNH ẢNH TỔNG THỂ — {(s.hasUserManualSelection ? "<color=#EBCC82>Tùy chỉnh thủ công</color>" : "<color=#A6D68E>Tự động khuyến nghị</color>")} (★ Khuyên dùng):",
                     13, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
-                    new Vector2(0f, 0.735f), new Vector2(0.72f, 0.80f), Vector2.zero, Vector2.zero);
+                    new Vector2(0f, 0.74f), new Vector2(0.72f, 0.805f), Vector2.zero, Vector2.zero);
 
                 MakeStyledButton("BtnAutoDetect", content, "TỰ ĐỘNG ĐO & KHUYẾN NGHỊ", 12, UIButtonStyle.Primary,
-                    new Vector2(0.73f, 0.735f), new Vector2(1f, 0.80f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(0.73f, 0.74f), new Vector2(1f, 0.805f), Vector2.zero, Vector2.zero, () =>
                     {
                         gm?.ApplyAutoRecommendedPreset((_, __) =>
                         {
@@ -1229,42 +1239,42 @@ namespace AbyssGame
                     string recBadge = isRec ? " ★" : "";
                     UIButtonStyle bStyle = isSel ? UIButtonStyle.Selected : UIButtonStyle.Secondary;
 
-                    MakeStyledButton("Tier_" + t, content, $"{t.ToString().ToUpper()}{recBadge}", 13, bStyle,
-                        new Vector2(x0, 0.64f), new Vector2(x1, 0.725f), Vector2.zero, Vector2.zero, () =>
+                    MakeStyledButton("Tier_" + t, content, $"{GetVietnameseTierName(t)}{recBadge}", 13, bStyle,
+                        new Vector2(x0, 0.645f), new Vector2(x1, 0.73f), Vector2.zero, Vector2.zero, () =>
                         {
                             gm?.SetQualityTier(t, isUserManualSelection: true, saveImmediately: true);
                             rebuildUI();
                         });
                 }
 
-                // 3. 2-Column Grid of Granular Graphics Controls (#2 .. #14) + Adaptive Controller (y = 0.13 .. 0.62)
+                // 3. 2-Column Ancient Codex Grid of Granular Controls (y = 0.13 .. 0.63)
                 var gridBox = MakeStyledPanel("GranularGridBox", content, UIPanelStyle.Standard,
-                    new Vector2(0f, 0.13f), new Vector2(1f, 0.625f), Vector2.zero, Vector2.zero);
+                    new Vector2(0f, 0.13f), new Vector2(1f, 0.63f), Vector2.zero, Vector2.zero);
 
-                // Helper to create a Gothic Option Row inside the 2-column x 7-row grid
+                // Helper to create an Antique Option Row inside the 2-column x 7-row grid
                 void MakeOptionRow(int col, int row, string label, string valueText, Action onPrev, Action onNext)
                 {
-                    float colX0 = col == 0 ? 0.018f : 0.510f;
-                    float colX1 = col == 0 ? 0.490f : 0.982f;
-                    float rowH = 1f / 7.2f;
-                    float y1 = 0.97f - row * rowH;
-                    float y0 = y1 - rowH + 0.015f;
+                    float colX0 = col == 0 ? 0.022f : 0.512f;
+                    float colX1 = col == 0 ? 0.488f : 0.978f;
+                    float rowH = 1f / 7.25f;
+                    float y1 = 0.965f - row * rowH;
+                    float y0 = y1 - rowH + 0.016f;
 
                     var rowRt = MakeRect($"Opt_{col}_{row}", gridBox.transform,
                         new Vector2(colX0, y0), new Vector2(colX1, y1), Vector2.zero, Vector2.zero);
 
-                    MakeText("Lbl", rowRt, label, 12, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
-                        new Vector2(0.0f, 0f), new Vector2(0.47f, 1f), Vector2.zero, Vector2.zero);
+                    MakeText("Lbl", rowRt, label, 13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
+                        new Vector2(0.0f, 0f), new Vector2(0.46f, 1f), Vector2.zero, Vector2.zero);
 
                     MakeStyledButton("Prev", rowRt, "◀", 12, UIButtonStyle.Secondary,
-                        new Vector2(0.48f, 0.06f), new Vector2(0.57f, 0.94f), Vector2.zero, Vector2.zero, () =>
+                        new Vector2(0.47f, 0.06f), new Vector2(0.56f, 0.94f), Vector2.zero, Vector2.zero, () =>
                         {
                             onPrev?.Invoke();
                             rebuildUI();
                         });
 
                     var valPanel = MakeStyledPanel("ValBox", rowRt, UIPanelStyle.Inventory,
-                        new Vector2(0.58f, 0.06f), new Vector2(0.89f, 0.94f), Vector2.zero, Vector2.zero);
+                        new Vector2(0.57f, 0.06f), new Vector2(0.89f, 0.94f), Vector2.zero, Vector2.zero);
                     MakeText("ValTxt", valPanel.transform, valueText, 12, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleCenter,
                         Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
@@ -1276,11 +1286,11 @@ namespace AbyssGame
                         });
                 }
 
-                // Control #2: Resolution
+                // Resolution
                 Resolution[] resList = gm != null ? gm.GetAvailableResolutions() : new[] { new Resolution { width = Screen.width, height = Screen.height, refreshRate = 60 } };
                 int curResIdx = gm != null ? gm.GetCurrentResolutionIndex() : 0;
                 string resLabel = $"{s.resolutionWidth} × {s.resolutionHeight}";
-                MakeOptionRow(0, 0, "2. Độ phân giải (Resolution):", resLabel,
+                MakeOptionRow(0, 0, "Độ phân giải:", resLabel,
                     () =>
                     {
                         int next = (curResIdx - 1 + resList.Length) % resList.Length;
@@ -1292,94 +1302,87 @@ namespace AbyssGame
                         gm?.SetResolution(resList[next].width, resList[next].height, 60);
                     });
 
-                // Control #3: Display Mode (Fullscreen / Borderless / Windowed)
-                string[] dispNames = { "Toàn màn hình (Full)", "Không viền (Borderless)", "Cửa sổ (Windowed)" };
+                // Display Mode
+                string[] dispNames = { "Toàn màn hình", "Không viền", "Cửa sổ" };
                 int dispIdx = Mathf.Clamp(s.displayMode, 0, 2);
-                MakeOptionRow(0, 1, "3. Chế độ Hiển thị:", dispNames[dispIdx],
+                MakeOptionRow(0, 1, "Chế độ hiển thị:", dispNames[dispIdx],
                     () => gm?.SetDisplayMode((DisplayModeOption)((dispIdx + 2) % 3)),
                     () => gm?.SetDisplayMode((DisplayModeOption)((dispIdx + 1) % 3)));
 
-                // Control #4: FPS Limit (30 / 60 / 90 / 120 / Unlimited)
+                // FPS Limit
                 int[] fpsChoices = { 30, 60, 90, 120, -1 };
                 int fpsIdx = Array.IndexOf(fpsChoices, s.targetFrameRate);
                 if (fpsIdx < 0) fpsIdx = 1;
                 string fpsText = s.targetFrameRate <= 0 ? "Không giới hạn" : $"{s.targetFrameRate} FPS";
-                MakeOptionRow(0, 2, "4. Giới hạn FPS:", fpsText,
+                MakeOptionRow(0, 2, "Giới hạn khung hình:", fpsText,
                     () => gm?.SetFpsLimit(fpsChoices[(fpsIdx + fpsChoices.Length - 1) % fpsChoices.Length]),
                     () => gm?.SetFpsLimit(fpsChoices[(fpsIdx + 1) % fpsChoices.Length]));
 
-                // Control #5: VSync
-                MakeOptionRow(0, 3, "5. Đồng bộ dọc (VSync):", s.vSyncEnabled ? "<color=#78E888>BẬT</color>" : "<color=#BDA685>TẮT</color>",
+                // VSync
+                MakeOptionRow(0, 3, "Đồng bộ dọc (VSync):", s.vSyncEnabled ? "<color=#A6D68E>BẬT</color>" : "<color=#A39480>TẮT</color>",
                     () => gm?.SetVSync(!s.vSyncEnabled),
                     () => gm?.SetVSync(!s.vSyncEnabled));
 
-                // Control #6: Render Scale (50% .. 125%)
+                // Render Scale
                 int scalePct = Mathf.RoundToInt(s.renderScale * 100f);
-                MakeOptionRow(0, 4, "6. Tỷ lệ Render (Render Scale):", $"{scalePct}%",
+                MakeOptionRow(0, 4, "Tỷ lệ sắc nét:", $"{scalePct}%",
                     () => gm?.SetRenderScale(Mathf.Clamp(s.renderScale - 0.05f, 0.50f, 1.25f), false),
                     () => gm?.SetRenderScale(Mathf.Clamp(s.renderScale + 0.05f, 0.50f, 1.25f), false));
 
-                // Control #7: Shadow Quality
-                string[] shNames = { "Tắt (Off)", "Thấp (Low)", "Trung bình (Med)", "Cao (High)", "Cực cao (Ultra)" };
+                // Shadow Quality
+                string[] shNames = { "Tắt", "Thấp", "Trung bình", "Cao", "Cực cao" };
                 int shIdx = Mathf.Clamp(s.shadowQuality, 0, 4);
-                MakeOptionRow(0, 5, "7. Chất lượng Bóng đổ:", shNames[shIdx],
+                MakeOptionRow(0, 5, "Chất lượng bóng đổ:", shNames[shIdx],
                     () => gm?.SetShadowQuality((ShadowQualityOption)((shIdx + 4) % 5), false),
                     () => gm?.SetShadowQuality((ShadowQualityOption)((shIdx + 1) % 5), false));
 
-                // Control #8: Texture Quality
-                string[] texNames = { "Thấp (1/4 VRAM)", "Trung bình (1/2)", "Nguyên bản (Full)" };
+                // Texture Quality
+                string[] texNames = { "Thấp", "Trung bình", "Nguyên bản" };
                 int texIdx = Mathf.Clamp(s.textureQuality, 0, 2);
-                MakeOptionRow(0, 6, "8. Độ nét Vân bề mặt (Texture):", texNames[texIdx],
+                MakeOptionRow(0, 6, "Độ chi tiết vân đá:", texNames[texIdx],
                     () => gm?.SetTextureQuality((TextureQualityOption)((texIdx + 2) % 3), false),
                     () => gm?.SetTextureQuality((TextureQualityOption)((texIdx + 1) % 3), false));
 
-                // Right Column (#9 .. #14 + Adaptive Quality toggle)
-                // Control #9: Anti-Aliasing
-                string[] aaNames = { "Tắt (Off)", "FXAA (Nhẹ)", "SMAA", "MSAA 2x + SMAA", "MSAA 4x + SMAA" };
+                // Right Column
+                string[] aaNames = { "Tắt", "FXAA nhẹ", "SMAA", "MSAA 2x + SMAA", "MSAA 4x + SMAA" };
                 int aaIdx = Mathf.Clamp(s.antiAliasing, 0, 4);
-                MakeOptionRow(1, 0, "9. Khử răng cưa (Anti-Aliasing):", aaNames[aaIdx],
+                MakeOptionRow(1, 0, "Khử răng cưa:", aaNames[aaIdx],
                     () => gm?.SetAntiAliasing((AntiAliasingOption)((aaIdx + 4) % 5), false),
                     () => gm?.SetAntiAliasing((AntiAliasingOption)((aaIdx + 1) % 5), false));
 
-                // Control #10: Ambient Occlusion (SSAO)
-                string[] aoNames = { "Tắt (Off)", "Bán phần (Half-Res)", "Toàn phần (Full-Res)" };
+                string[] aoNames = { "Tắt", "Vừa (Nửa)", "Toàn phần" };
                 int aoIdx = Mathf.Clamp(s.ambientOcclusion, 0, 2);
-                MakeOptionRow(1, 1, "10. Bóng tiếp xúc (SSAO):", aoNames[aoIdx],
+                MakeOptionRow(1, 1, "Bóng hốc đá (SSAO):", aoNames[aoIdx],
                     () => gm?.SetAmbientOcclusion((AmbientOcclusionOption)((aoIdx + 2) % 3), false),
                     () => gm?.SetAmbientOcclusion((AmbientOcclusionOption)((aoIdx + 1) % 3), false));
 
-                // Control #11: Bloom
-                string[] blNames = { "Tắt (Off)", "Nhẹ (Low)", "Trung bình (Med)", "Rực rỡ (High)" };
+                string[] blNames = { "Tắt", "Nhẹ", "Trung bình", "Rực rỡ" };
                 int blIdx = Mathf.Clamp(s.bloomQuality, 0, 3);
-                MakeOptionRow(1, 2, "11. Hiệu ứng Phát sáng (Bloom):", blNames[blIdx],
+                MakeOptionRow(1, 2, "Ánh sáng phát quang:", blNames[blIdx],
                     () => gm?.SetBloom((BloomQualityOption)((blIdx + 3) % 4), false),
                     () => gm?.SetBloom((BloomQualityOption)((blIdx + 1) % 4), false));
 
-                // Control #12: VFX Quality
-                string[] vfxNames = { "Thấp (Low)", "Trung bình (Med)", "Cao (High)", "Cực cao (Ultra)", "Điện ảnh (Cinematic)" };
+                string[] vfxNames = { "Thấp", "Trung bình", "Cao", "Cực cao", "Điện ảnh" };
                 int vfxIdx = Mathf.Clamp(s.vfxQuality, 0, 4);
-                MakeOptionRow(1, 3, "12. Chất lượng Kỹ năng (VFX):", vfxNames[vfxIdx],
+                MakeOptionRow(1, 3, "Hiệu ứng kỹ năng:", vfxNames[vfxIdx],
                     () => gm?.SetVfxQuality((VfxQualityOption)((vfxIdx + 4) % 5), false),
                     () => gm?.SetVfxQuality((VfxQualityOption)((vfxIdx + 1) % 5), false));
 
-                // Control #13: View Distance
-                string[] vdNames = { "Gần (Near 38m)", "Trung bình (52m)", "Xa (Far 72m)", "Rất xa (Ultra 100m)" };
+                string[] vdNames = { "Gần (38m)", "Vừa (52m)", "Xa (72m)", "Rất xa (100m)" };
                 int vdIdx = Mathf.Clamp(s.viewDistance, 0, 3);
-                MakeOptionRow(1, 4, "13. Tầm nhìn (View Distance):", vdNames[vdIdx],
+                MakeOptionRow(1, 4, "Tầm nhìn hầm ngục:", vdNames[vdIdx],
                     () => gm?.SetViewDistance((ViewDistanceOption)((vdIdx + 3) % 4), false),
                     () => gm?.SetViewDistance((ViewDistanceOption)((vdIdx + 1) % 4), false));
 
-                // Control #14: Effects Density
                 int densPct = Mathf.RoundToInt(s.effectsDensity * 100f);
-                MakeOptionRow(1, 5, "14. Mật độ Hạt (Effects Density):", $"{densPct}%",
+                MakeOptionRow(1, 5, "Mật độ hiệu ứng:", $"{densPct}%",
                     () => gm?.SetEffectsDensity(Mathf.Clamp(s.effectsDensity - 0.10f, 0.35f, 1.35f), false),
                     () => gm?.SetEffectsDensity(Mathf.Clamp(s.effectsDensity + 0.10f, 0.35f, 1.35f), false));
 
-                // Adaptive Quality Controller Toggle (Row 6 of Col 1)
                 string adapLabel = s.adaptiveResolutionEnabled
-                    ? (s.adaptiveQualityDowngradeEnabled ? "<color=#78E888>Scale + Hạ Tier</color>" : "<color=#78E888>BẬT (Scale/VFX)</color>")
-                    : "<color=#BDA685>TẮT</color>";
-                MakeOptionRow(1, 6, "Thích ứng FPS (Adaptive Quality):", adapLabel,
+                    ? (s.adaptiveQualityDowngradeEnabled ? "<color=#A6D68E>Tự giảm mức</color>" : "<color=#A6D68E>Bật (Giữ mượt)</color>")
+                    : "<color=#A39480>Tắt</color>";
+                MakeOptionRow(1, 6, "Tự thích ứng FPS:", adapLabel,
                     () =>
                     {
                         if (!s.adaptiveResolutionEnabled) { gm?.SetAdaptiveResolution(true); gm?.SetAdaptiveQualityDowngrade(false); }
@@ -1393,11 +1396,11 @@ namespace AbyssGame
                         else { gm?.SetAdaptiveResolution(false); gm?.SetAdaptiveQualityDowngrade(false); }
                     });
 
-                // 4. Bottom Action Bar: Audio Volume + #15 Apply + #16 Restore Defaults (+ Optional Reset Save) (y = 0.01 .. 0.11)
+                // 4. Bottom Action Bar: Audio Volume + Apply + Defaults (+ Optional Reset Save)
                 var p = GameSession.I != null ? GameSession.I.Profile : null;
                 float curVol = p != null ? p.masterVol : 0.8f;
-                Text volLbl = MakeText("VolLbl", content, $"Âm lượng: <color=#F8DC85>{Mathf.RoundToInt(curVol * 100)}%</color>",
-                    13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
+                Text volLbl = MakeText("VolLbl", content, $"Âm lượng: <color=#EBCC82>{Mathf.RoundToInt(curVol * 100)}%</color>",
+                    14, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
                     new Vector2(0.00f, 0.01f), new Vector2(0.15f, 0.11f), Vector2.zero, Vector2.zero);
 
                 MakeStyledButton("VolDown", content, "-10% Âm", 12, UIButtonStyle.Secondary,
@@ -1407,7 +1410,7 @@ namespace AbyssGame
                         p.masterVol = Mathf.Clamp01(p.masterVol - 0.1f);
                         GameAudio.I?.ApplyVolumes();
                         GameSession.I?.SaveProfile();
-                        volLbl.text = $"Âm lượng: <color=#F8DC85>{Mathf.RoundToInt(p.masterVol * 100)}%</color>";
+                        volLbl.text = $"Âm lượng: <color=#EBCC82>{Mathf.RoundToInt(p.masterVol * 100)}%</color>";
                     });
 
                 MakeStyledButton("VolUp", content, "+10% Âm", 12, UIButtonStyle.Secondary,
@@ -1417,19 +1420,17 @@ namespace AbyssGame
                         p.masterVol = Mathf.Clamp01(p.masterVol + 0.1f);
                         GameAudio.I?.ApplyVolumes();
                         GameSession.I?.SaveProfile();
-                        volLbl.text = $"Âm lượng: <color=#F8DC85>{Mathf.RoundToInt(p.masterVol * 100)}%</color>";
+                        volLbl.text = $"Âm lượng: <color=#EBCC82>{Mathf.RoundToInt(p.masterVol * 100)}%</color>";
                     });
 
-                // Control #15: Apply Settings
-                MakeStyledButton("BtnApplySettings", content, "15. ÁP DỤNG (APPLY)", 13, UIButtonStyle.Primary,
+                MakeStyledButton("BtnApplySettings", content, "ÁP DỤNG", 13, UIButtonStyle.Primary,
                     new Vector2(0.385f, 0.01f), new Vector2(0.585f, 0.11f), Vector2.zero, Vector2.zero, () =>
                     {
                         gm?.ApplyAndSave();
                         rebuildUI();
                     }, GetIcon("check_seal"));
 
-                // Control #16: Restore Defaults
-                MakeStyledButton("BtnRestoreDefaults", content, "16. MẶC ĐỊNH (DEFAULT)", 12, UIButtonStyle.Secondary,
+                MakeStyledButton("BtnRestoreDefaults", content, "KHÔI PHỤC MẶC ĐỊNH", 12, UIButtonStyle.Secondary,
                     new Vector2(0.595f, 0.01f), new Vector2(0.805f, 0.11f), Vector2.zero, Vector2.zero, () =>
                     {
                         gm?.RestoreDefaultSettings();
@@ -1488,17 +1489,15 @@ namespace AbyssGame
                 float low1 = pm != null ? pm.OnePercentLowFps : fps;
                 float ms = pm != null ? pm.SmoothedCpuFrameTimeMs : (Time.unscaledDeltaTime * 1000f);
                 float rScale = aq != null ? aq.CurrentRenderScale : (gm.SettingsData != null ? gm.SettingsData.renderScale : 1f);
-                long draws = pm != null ? pm.DrawCallsCount : 0;
-                long batches = pm != null ? pm.BatchesCount : 0;
 
                 string memType = hw.isIntegratedOrSharedMemory
-                    ? $"RAM dùng chung ({hw.reportedVramMB} MB • An toàn: ~{hw.estimatedDedicatedVramMB} MB)"
-                    : $"VRAM rời: {hw.reportedVramMB} MB (RAM: {hw.systemRamMB} MB)";
+                    ? $"Bộ nhớ chia sẻ ({hw.reportedVramMB} MB • An toàn ~{hw.estimatedDedicatedVramMB} MB)"
+                    : $"VRAM rời {hw.reportedVramMB} MB (RAM {hw.systemRamMB} MB)";
 
                 txt.text =
-                    $"<color=#F8DC85>PHẦN CỨNG:</color> {hw.gpuName} ({hw.graphicsApi})  |  <color=#78E888>FPS: {fps:0} (1% Low: {low1:0} • {ms:0.1} ms) • Scale: {Mathf.RoundToInt(rScale * 100)}% • DrawCalls: {draws} (Batches: {batches})</color>\n" +
-                    $"• Bộ nhớ Đồ họa: <color=#EDE0BA>{memType}</color> • Đang cấp phát: <color=#EDE0BA>{(pm != null ? pm.TotalAllocatedMemoryMB : 0f):0} MB</color>\n" +
-                    $"• Khuyến nghị: <color=#78E888>{hw.staticRecommendedTier.ToString().ToUpper()}</color> — {(aq != null ? aq.StatusSummary : hw.recommendationSummary)}";
+                    $"<color=#EBCC82>KHÍ CỤ:</color> {hw.gpuName}  •  <color=#A6D68E>Khung hình: {fps:0} FPS (Thấp 1%: {low1:0} • {ms:0.1} ms) • Sắc nét: {Mathf.RoundToInt(rScale * 100)}%</color>\n" +
+                    $"• Bộ nhớ: <color=#E8D9BD>{memType}</color> • Đang dùng: <color=#E8D9BD>{(pm != null ? pm.TotalAllocatedMemoryMB : 0f):0} MB</color>\n" +
+                    $"• Trạng thái: <color=#A6D68E>{(aq != null ? aq.StatusSummary : hw.recommendationSummary)}</color>";
             }
         }
     }

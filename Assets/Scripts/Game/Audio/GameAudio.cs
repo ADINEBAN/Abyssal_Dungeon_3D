@@ -40,6 +40,7 @@ namespace AbyssGame
         private GameMusic _currentMusic = GameMusic.None;
         private string _currentAmbience = "";
         private int _lastStepVariant = -1;
+        private int _lastBladeVariant = -1;
         private readonly Dictionary<GameSfx, AudioClip> _sfxCache = new Dictionary<GameSfx, AudioClip>();
         private readonly Dictionary<GameMusic, AudioClip> _bgmCache = new Dictionary<GameMusic, AudioClip>();
         private readonly Dictionary<string, AudioClip> _ambCache = new Dictionary<string, AudioClip>();
@@ -248,23 +249,99 @@ namespace AbyssGame
             }
         }
 
-        /// <summary>
-        /// Plays the signature weapon attack sound corresponding to the character's class weapon.
-        /// </summary>
-        public void PlayWeaponAttack(int classId, int comboStep, bool isHeavy, bool isFinisher, float volumeScale = 1f)
+        private AudioClip LoadRealisticWeaponClip(int classId, bool heavyOrSkill, bool isSpellCast = false)
         {
-            string wpnTag = GetClassWeaponAudioTag(classId);
-            string key = (isHeavy || isFinisher) ? $"sfx_wpn_{wpnTag}_skill" : $"sfx_wpn_{wpnTag}_attack";
+            string prefix;
+            int count;
+            switch (classId)
+            {
+                case 0: // Knight — Longsword
+                    prefix = heavyOrSkill ? "sfx_real_sword_heavy_" : "sfx_real_sword_light_";
+                    count = heavyOrSkill ? 3 : 4;
+                    break;
+                case 1: // Guardian — Heavy Mace
+                    prefix = heavyOrSkill ? "sfx_real_mace_heavy_" : "sfx_real_mace_swing_";
+                    count = heavyOrSkill ? 2 : 3;
+                    break;
+                case 2: // Berserker — Two-Handed Greatsword
+                    prefix = heavyOrSkill ? "sfx_real_greatsword_heavy_" : "sfx_real_greatsword_";
+                    count = heavyOrSkill ? 2 : 3;
+                    break;
+                case 3: // Assassin — Dual Daggers
+                    prefix = "sfx_real_dagger_";
+                    count = 3;
+                    break;
+                case 4: // Ranger — Recurve Bow & Feathered Arrow
+                    prefix = heavyOrSkill ? "sfx_real_bow_heavy_" : "sfx_real_bow_release_";
+                    count = heavyOrSkill ? 2 : 4;
+                    break;
+                case 5: // Mage — Arcane Crystal Staff
+                    prefix = heavyOrSkill ? "sfx_real_staff_heavy_" : "sfx_real_staff_cast_";
+                    count = heavyOrSkill ? 2 : 3;
+                    break;
+                case 6: // Warlock — Dark Sword (melee) & Grimoire (spells)
+                    if (isSpellCast)
+                    {
+                        prefix = "sfx_real_warlock_cast_";
+                        count = 3;
+                    }
+                    else
+                    {
+                        prefix = heavyOrSkill ? "sfx_real_sword_heavy_" : "sfx_real_sword_light_";
+                        count = heavyOrSkill ? 3 : 4;
+                    }
+                    break;
+                case 7: // Monk — Martial Combat Gauntlets
+                    prefix = heavyOrSkill ? "sfx_real_fist_heavy_" : "sfx_real_fist_";
+                    count = heavyOrSkill ? 2 : 4;
+                    break;
+                case 8: // Druid — Nature Wind Staff
+                    prefix = heavyOrSkill ? "sfx_real_nature_heavy_" : "sfx_real_nature_cast_";
+                    count = heavyOrSkill ? 2 : 3;
+                    break;
+                case 9: // Cleric — Holy Warhammer
+                    prefix = heavyOrSkill ? "sfx_real_hammer_heavy_" : "sfx_real_hammer_swing_";
+                    count = heavyOrSkill ? 2 : 3;
+                    break;
+                default:
+                    return null;
+            }
 
+            int variant = UnityEngine.Random.Range(1, count + 1);
+            if (count > 1 && variant == _lastBladeVariant)
+                variant = (variant % count) + 1;
+            _lastBladeVariant = variant;
+
+            string key = prefix + variant;
             if (!_weaponClipCache.TryGetValue(key, out AudioClip clip) || clip == null)
             {
                 clip = Resources.Load<AudioClip>("Audio/" + key);
                 _weaponClipCache[key] = clip;
             }
+            return clip;
+        }
+
+        /// <summary>
+        /// Plays the signature weapon attack sound corresponding to the character's class weapon,
+        /// using multi-variant 44.1kHz realistic physical acoustic WAVs across all 10 hero weapon families.
+        /// </summary>
+        public void PlayWeaponAttack(int classId, int comboStep, bool isHeavy, bool isFinisher, float volumeScale = 1f)
+        {
+            AudioClip clip = LoadRealisticWeaponClip(classId, isHeavy || isFinisher, isSpellCast: false);
+            if (clip == null)
+            {
+                string wpnTag = GetClassWeaponAudioTag(classId);
+                string key = (isHeavy || isFinisher) ? $"sfx_wpn_{wpnTag}_skill" : $"sfx_wpn_{wpnTag}_attack";
+                if (!_weaponClipCache.TryGetValue(key, out clip) || clip == null)
+                {
+                    clip = Resources.Load<AudioClip>("Audio/" + key);
+                    _weaponClipCache[key] = clip;
+                }
+            }
 
             ApplyVolumes();
-            float basePitch = isHeavy ? 0.88f : (isFinisher ? 0.94f : (0.96f + Mathf.Clamp(comboStep, 0, 3) * 0.05f));
-            float pitch = Mathf.Clamp(basePitch + UnityEngine.Random.Range(-0.03f, 0.03f), 0.72f, 1.32f);
+            float basePitch = isHeavy ? 0.94f : (isFinisher ? 0.97f : (0.97f + Mathf.Clamp(comboStep, 0, 2) * 0.032f));
+            float pitch = Mathf.Clamp(basePitch + UnityEngine.Random.Range(-0.04f, 0.04f), 0.78f, 1.24f);
 
             if (clip != null)
             {
@@ -282,23 +359,35 @@ namespace AbyssGame
         }
 
         /// <summary>
-        /// Plays the signature weapon skill sound + skill archetype layer when casting any class skill or weapon skill.
+        /// Plays the realistic signature weapon skill sound + restrained archetype accent when casting any Q/2/E/R skill.
         /// </summary>
         public void PlayWeaponSkill(int classId, SkillDef skill, int slot, float volumeScale = 1f)
         {
-            string wpnTag = GetClassWeaponAudioTag(classId);
-            string key = $"sfx_wpn_{wpnTag}_skill";
-
-            if (!_weaponClipCache.TryGetValue(key, out AudioClip clip) || clip == null)
+            bool isSpellCast = skill != null && (
+                skill.kind == SkillKind.Projectile ||
+                skill.kind == SkillKind.GroundAoE ||
+                skill.kind == SkillKind.Trap ||
+                skill.kind == SkillKind.Summon ||
+                skill.kind == SkillKind.HealAll ||
+                skill.kind == SkillKind.HealTarget ||
+                skill.kind == SkillKind.Cleanse ||
+                skill.kind == SkillKind.Revive);
+            bool isUlt = (skill != null && skill.ultimate) || slot == 3;
+            AudioClip clip = LoadRealisticWeaponClip(classId, heavyOrSkill: isUlt || slot >= 1, isSpellCast: isSpellCast);
+            if (clip == null)
             {
-                clip = Resources.Load<AudioClip>("Audio/" + key);
-                _weaponClipCache[key] = clip;
+                string wpnTag = GetClassWeaponAudioTag(classId);
+                string key = $"sfx_wpn_{wpnTag}_skill";
+                if (!_weaponClipCache.TryGetValue(key, out clip) || clip == null)
+                {
+                    clip = Resources.Load<AudioClip>("Audio/" + key);
+                    _weaponClipCache[key] = clip;
+                }
             }
 
             ApplyVolumes();
-            bool isUlt = (skill != null && skill.ultimate) || slot == 3;
-            float basePitch = isUlt ? 0.86f : (1.02f - Mathf.Clamp(slot, 0, 3) * 0.03f);
-            float pitch = Mathf.Clamp(basePitch + UnityEngine.Random.Range(-0.03f, 0.03f), 0.72f, 1.28f);
+            float basePitch = isUlt ? 0.90f : (1.01f - Mathf.Clamp(slot, 0, 3) * 0.022f);
+            float pitch = Mathf.Clamp(basePitch + UnityEngine.Random.Range(-0.035f, 0.035f), 0.76f, 1.22f);
 
             if (clip != null)
             {
@@ -310,15 +399,13 @@ namespace AbyssGame
                 }
             }
 
-            // Secondary elemental/role accent layer on _sfxSource so ultimates, heals, and shields sound distinct
+            // Subtle support chime ONLY for Heal/Shield skills (never harsh synth explosion stacking over realistic blade/staff audio!)
             if (skill != null)
             {
                 if (skill.kind == SkillKind.HealAll || skill.kind == SkillKind.HealTarget || skill.kind == SkillKind.Revive || skill.kind == SkillKind.Cleanse)
-                    PlaySfx(GameSfx.Heal, volumeScale * 0.55f);
+                    PlaySfx(GameSfx.Heal, volumeScale * 0.42f);
                 else if (skill.kind == SkillKind.ShieldAll || skill.kind == SkillKind.ShieldSelf)
-                    PlaySfx(GameSfx.Shield, volumeScale * 0.55f);
-                else if (skill.ultimate)
-                    PlaySfx(GameSfx.Explosion, volumeScale * 0.50f);
+                    PlaySfx(GameSfx.Shield, volumeScale * 0.40f);
             }
         }
 
@@ -430,6 +517,17 @@ namespace AbyssGame
 
         private AudioClip GetOrBuildSfx(GameSfx sfx)
         {
+            if (sfx == GameSfx.Attack)
+            {
+                var real = LoadRealisticWeaponClip(0, heavyOrSkill: false);
+                if (real != null) return real;
+            }
+            else if (sfx == GameSfx.HeavyAttack || sfx == GameSfx.ComboFinisher)
+            {
+                var real = LoadRealisticWeaponClip(0, heavyOrSkill: true);
+                if (real != null) return real;
+            }
+
             if (!_sfxCache.TryGetValue(sfx, out var clip) || clip == null)
             {
                 clip = Resources.Load<AudioClip>("Audio/sfx_" + sfx.ToString().ToLowerInvariant());

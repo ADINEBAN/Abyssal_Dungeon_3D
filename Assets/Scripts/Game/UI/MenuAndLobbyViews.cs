@@ -34,18 +34,18 @@ namespace AbyssGame
 
             // Top Crest & Game Logo
             GameUIKit.MakeIcon("LogoCrest", leftCard.transform, GameUIKit.GetIcon("crossed_swords"),
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -88f), new Vector2(88f, -28f));
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(28f, -90f), new Vector2(84f, -34f));
 
-            GameUIKit.MakeText("LogoTitle", leftCard.transform, "ABYSSAL DUNGEON", 36, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(98f, -72f), new Vector2(-24f, -20f));
+            GameUIKit.MakeText("LogoTitle", leftCard.transform, "ABYSSAL DUNGEON", 34, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(96f, -72f), new Vector2(-24f, -24f));
 
             GameUIKit.MakeText("Subtitle", leftCard.transform,
                 "BIÊN NIÊN SỬ HẦM NGỤC CỔ ĐẠI • 3D CO-OP ACTION RPG",
-                13, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(98f, -96f), new Vector2(-24f, -68f));
+                12, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(96f, -96f), new Vector2(-24f, -70f));
 
             GameUIKit.MakeGothicDivider("LogoDiv", leftCard.transform,
-                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -114f), new Vector2(0f, -96f));
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -114f), new Vector2(0f, -98f));
 
             // Current Character Relic Plaque (Requirement 5.A: Thông tin nhân vật hiện tại)
             var p = GameSession.I.Profile;
@@ -54,29 +54,29 @@ namespace AbyssGame
 
             var charPlaque = GameUIKit.MakeStyledPanel(
                 "CurrentHeroPlaque", leftCard.transform, UIPanelStyle.Character,
-                new Vector2(0.06f, 1f), new Vector2(0.94f, 1f),
-                new Vector2(0f, -214f), new Vector2(0f, -120f));
+                new Vector2(0.055f, 1f), new Vector2(0.945f, 1f),
+                new Vector2(0f, -218f), new Vector2(0f, -120f));
 
             Sprite curIcon = GameUIKit.GetClassIcon(p.selectedClass);
             if (curIcon != null)
             {
                 GameUIKit.MakeIcon("HeroPortrait", charPlaque.transform, curIcon,
-                    new Vector2(0.03f, 0.12f), new Vector2(0.21f, 0.88f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.035f, 0.16f), new Vector2(0.205f, 0.84f), Vector2.zero, Vector2.zero);
             }
 
             GameUIKit.MakeText("HeroInfoTitle", charPlaque.transform,
                 $"THỢ SĂN HIỆN TẠI: <color=#F8DC85>{p.heroName.ToUpper()}</color> (Lv.{p.level})",
-                15, FontStyle.Bold, GameUIKit.ColGold, TextAnchor.UpperLeft,
-                new Vector2(0.24f, 0.52f), new Vector2(0.97f, 0.90f), Vector2.zero, Vector2.zero);
+                14, FontStyle.Bold, GameUIKit.ColGold, TextAnchor.MiddleLeft,
+                new Vector2(0.23f, 0.54f), new Vector2(0.95f, 0.84f), Vector2.zero, Vector2.zero);
 
             GameUIKit.MakeText("HeroInfoSub", charPlaque.transform,
                 $"Hệ phái: <color=#EDE0BA>{curCls.name} — {curBuildName}</color>\n" +
-                $"Kho ngân: <color=#F8DC85>{p.gold} Gold</color>  •  Tầng sâu nhất: <color=#F8DC85>Tầng {p.highestFloor}</color>",
-                13, FontStyle.Normal, GameUIKit.ColMuted, TextAnchor.LowerLeft,
-                new Vector2(0.24f, 0.10f), new Vector2(0.97f, 0.54f), Vector2.zero, Vector2.zero);
+                $"Kho ngân: <color=#F8DC85>{p.gold:N0} Gold</color>  •  Tầng sâu nhất: <color=#F8DC85>Tầng {p.highestFloor}</color>",
+                12, FontStyle.Normal, GameUIKit.ColMuted, TextAnchor.MiddleLeft,
+                new Vector2(0.23f, 0.14f), new Vector2(0.95f, 0.54f), Vector2.zero, Vector2.zero);
 
             // 7 Antique Metal Command Buttons
-            float btnTop = -230f;
+            float btnTop = -232f;
             float btnStep = 72f;
 
             GameUIKit.MakeStyledButton("BtnPlay", leftCard.transform,
@@ -325,21 +325,21 @@ namespace AbyssGame
 
             // Left Party & Room Command Panel (UI_Panel_Lobby)
             var left = GameUIKit.MakeStyledPanel("LeftControls", root, UIPanelStyle.Lobby,
-                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(24f, 24f), new Vector2(456f, -96f));
+                new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(24f, 24f), new Vector2(464f, -96f));
 
-            GameUIKit.MakeText("Sec1", left.transform, "CHƠI ONLINE (MÃ PHÒNG) & LAN CO-OP", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -40f), new Vector2(-20f, -12f));
+            GameUIKit.MakeText("Sec1", left.transform, "CHƠI ONLINE (MÃ PHÒNG) & LAN CO-OP", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -46f), new Vector2(-20f, -18f));
 
             // Row 1: Host Online Room (6-char Join Code) + Copy Code / Disconnect
-            GameUIKit.MakeStyledButton("HostOnline", left.transform, "Tạo Phòng Online", 14, UIButtonStyle.Primary,
-                new Vector2(0.04f, 1f), new Vector2(0.52f, 1f), new Vector2(0f, -86f), new Vector2(0f, -44f), () =>
+            GameUIKit.MakeStyledButton("HostOnline", left.transform, "Tạo Phòng Online", 13, UIButtonStyle.Primary,
+                new Vector2(0.045f, 1f), new Vector2(0.515f, 1f), new Vector2(0f, -90f), new Vector2(0f, -50f), () =>
                 {
                     LanRoomBridge.I.HostOnlineRoom(_relayUrlInput != null ? _relayUrlInput.text : null);
                     RefreshStatusTextOnly();
                 });
 
-            GameUIKit.MakeStyledButton("CopyCode", left.transform, "Copy Mã", 13, UIButtonStyle.Secondary,
-                new Vector2(0.54f, 1f), new Vector2(0.75f, 1f), new Vector2(0f, -86f), new Vector2(0f, -44f), () =>
+            GameUIKit.MakeStyledButton("CopyCode", left.transform, "Copy Mã", 12, UIButtonStyle.Secondary,
+                new Vector2(0.535f, 1f), new Vector2(0.755f, 1f), new Vector2(0f, -90f), new Vector2(0f, -50f), () =>
                 {
                     string code = !string.IsNullOrEmpty(LanRoomBridge.I.OnlineRoomCode) ? LanRoomBridge.I.OnlineRoomCode : GameSession.I.RoomCode;
                     GUIUtility.systemCopyBuffer = code;
@@ -347,8 +347,8 @@ namespace AbyssGame
                     RefreshStatusTextOnly();
                 });
 
-            GameUIKit.MakeStyledButton("LeaveNet", left.transform, "Ngắt", 13, UIButtonStyle.Secondary,
-                new Vector2(0.765f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -86f), new Vector2(0f, -44f), () =>
+            GameUIKit.MakeStyledButton("LeaveNet", left.transform, "Ngắt", 12, UIButtonStyle.Secondary,
+                new Vector2(0.770f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -90f), new Vector2(0f, -50f), () =>
                 {
                     LanRoomBridge.I.StopNetwork();
                     GameSession.I.CreateDefaultRoom();
@@ -357,18 +357,18 @@ namespace AbyssGame
 
             // Row 2: Active Online Code Display + Join by 6-char Code
             var codeBg = GameUIKit.MakeStyledPanel("RoomCodeBox", left.transform, UIPanelStyle.Inventory,
-                new Vector2(0.04f, 1f), new Vector2(0.54f, 1f), new Vector2(0f, -132f), new Vector2(0f, -92f));
+                new Vector2(0.045f, 1f), new Vector2(0.545f, 1f), new Vector2(0f, -136f), new Vector2(0f, -96f));
             var codePh = GameUIKit.MakeText("Placeholder", codeBg.transform, "Nhập mã phòng (VD: AB4K9Z)", 12, FontStyle.Italic, new Color(0.65f, 0.60f, 0.50f, 0.72f), TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
-            var codeTxt = GameUIKit.MakeText("Text", codeBg.transform, "", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, new Vector2(6f, 2f), new Vector2(-6f, -2f));
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
+            var codeTxt = GameUIKit.MakeText("Text", codeBg.transform, "", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
             _roomCodeInput = codeBg.gameObject.AddComponent<InputField>();
             _roomCodeInput.textComponent = codeTxt;
             _roomCodeInput.placeholder = codePh;
             _roomCodeInput.characterLimit = 8;
 
             GameUIKit.MakeStyledButton("JoinOnline", left.transform, "Vào Phòng Online", 13, UIButtonStyle.Primary,
-                new Vector2(0.56f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -132f), new Vector2(0f, -92f), () =>
+                new Vector2(0.560f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -136f), new Vector2(0f, -96f), () =>
                 {
                     LanRoomBridge.I.JoinOnlineRoom(_roomCodeInput.text, _relayUrlInput != null ? _relayUrlInput.text : null);
                     RefreshStatusTextOnly();
@@ -376,11 +376,11 @@ namespace AbyssGame
 
             // Row 3: Relay Server URL (editable wss:// or ws://, persisted in PlayerPrefs)
             GameUIKit.MakeText("RelayLbl", left.transform, "Relay:", 12, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleLeft,
-                new Vector2(0.04f, 1f), new Vector2(0.18f, 1f), new Vector2(2f, -172f), new Vector2(0f, -138f));
+                new Vector2(0.048f, 1f), new Vector2(0.195f, 1f), new Vector2(2f, -176f), new Vector2(0f, -142f));
             var relayBg = GameUIKit.MakeStyledPanel("RelayBox", left.transform, UIPanelStyle.Inventory,
-                new Vector2(0.19f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -172f), new Vector2(0f, -138f));
+                new Vector2(0.20f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -176f), new Vector2(0f, -142f));
             var relayTxt = GameUIKit.MakeText("Text", relayBg.transform, LanRoomBridge.I.RelayUrl, 12, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
-                Vector2.zero, Vector2.one, new Vector2(8f, 2f), new Vector2(-8f, -2f));
+                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
             _relayUrlInput = relayBg.gameObject.AddComponent<InputField>();
             _relayUrlInput.textComponent = relayTxt;
             _relayUrlInput.text = LanRoomBridge.I.RelayUrl;
@@ -388,29 +388,29 @@ namespace AbyssGame
 
             // Row 4: LAN IP Direct Fallback + Party Size 3/4
             GameUIKit.MakeStyledButton("HostLan", left.transform, "Host LAN", 12, UIButtonStyle.Secondary,
-                new Vector2(0.04f, 1f), new Vector2(0.28f, 1f), new Vector2(0f, -214f), new Vector2(0f, -178f), () =>
+                new Vector2(0.045f, 1f), new Vector2(0.285f, 1f), new Vector2(0f, -218f), new Vector2(0f, -182f), () =>
                 {
                     LanRoomBridge.I.StartHost(7777);
                     RefreshUI();
                 });
 
             var ipBg = GameUIKit.MakeStyledPanel("IpBox", left.transform, UIPanelStyle.Inventory,
-                new Vector2(0.295f, 1f), new Vector2(0.56f, 1f), new Vector2(0f, -214f), new Vector2(0f, -178f));
+                new Vector2(0.300f, 1f), new Vector2(0.560f, 1f), new Vector2(0f, -218f), new Vector2(0f, -182f));
             var ipTxt = GameUIKit.MakeText("Text", ipBg.transform, "127.0.0.1", 12, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-4f, -2f));
+                Vector2.zero, Vector2.one, new Vector2(12f, 4f), new Vector2(-12f, -4f));
             _ipInput = ipBg.gameObject.AddComponent<InputField>();
             _ipInput.textComponent = ipTxt;
             _ipInput.text = "127.0.0.1";
 
             GameUIKit.MakeStyledButton("JoinLan", left.transform, "Join LAN", 12, UIButtonStyle.Secondary,
-                new Vector2(0.575f, 1f), new Vector2(0.77f, 1f), new Vector2(0f, -214f), new Vector2(0f, -178f), () =>
+                new Vector2(0.575f, 1f), new Vector2(0.775f, 1f), new Vector2(0f, -218f), new Vector2(0f, -182f), () =>
                 {
                     LanRoomBridge.I.JoinHost(_ipInput.text, 7777);
                     RefreshUI();
                 });
 
             GameUIKit.MakeStyledButton("ToggleSize", left.transform, "3/4", 12, UIButtonStyle.Secondary,
-                new Vector2(0.785f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -214f), new Vector2(0f, -178f), () =>
+                new Vector2(0.790f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -218f), new Vector2(0f, -182f), () =>
                 {
                     if (LanRoomBridge.I.IsConnectedClient) return;
                     int next = GameSession.I.ActivePartyCount() == 4 ? 3 : 4;
@@ -419,15 +419,15 @@ namespace AbyssGame
                     RefreshUI();
                 });
 
-            _onlineCodeTxt = GameUIKit.MakeText("OnlineBanner", left.transform, "", 12, FontStyle.Bold, new Color(0.55f, 0.94f, 0.68f), TextAnchor.MiddleCenter,
-                new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -240f), new Vector2(0f, -216f));
+            _onlineCodeTxt = GameUIKit.MakeText("OnlineBanner", left.transform, "", 12, FontStyle.Bold, new Color(0.65f, 0.88f, 0.62f), TextAnchor.MiddleCenter,
+                new Vector2(0.045f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -244f), new Vector2(0f, -220f));
 
             GameUIKit.MakeGothicDivider("Div1", left.transform,
-                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -254f), new Vector2(0f, -242f));
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -258f), new Vector2(0f, -246f));
 
             // Section 2: Tactical Party Presets
             GameUIKit.MakeText("Sec2", left.transform, "ĐỘI HÌNH CHIẾN THUẬT MẪU:", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -280f), new Vector2(-20f, -256f));
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -284f), new Vector2(-20f, -260f));
 
             string[] presetNames =
             {
@@ -439,9 +439,9 @@ namespace AbyssGame
             for (int i = 0; i < 4; i++)
             {
                 int idx = i;
-                float topY = -284f - i * 42f;
+                float topY = -288f - i * 42f;
                 GameUIKit.MakeStyledButton("Preset" + i, left.transform, presetNames[i], 12, UIButtonStyle.Secondary,
-                    new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, topY - 37f), new Vector2(0f, topY), () =>
+                    new Vector2(0.045f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, topY - 37f), new Vector2(0f, topY), () =>
                     {
                         if (LanRoomBridge.I.IsConnectedClient) return;
                         GameSession.I.ApplyPartyPreset(idx);
@@ -451,14 +451,14 @@ namespace AbyssGame
             }
 
             GameUIKit.MakeGothicDivider("Div2", left.transform,
-                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -464f), new Vector2(0f, -452f));
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -468f), new Vector2(0f, -456f));
 
             // Section 3: Dungeon Floor Difficulty Selector
             GameUIKit.MakeText("Sec3", left.transform, "ĐỘ KHÓ TẦNG HẦM NGỤC:", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -492f), new Vector2(-20f, -466f));
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(20f, -496f), new Vector2(-20f, -470f));
 
             GameUIKit.MakeStyledButton("FloorMinus", left.transform, "-", 22, UIButtonStyle.Secondary,
-                new Vector2(0.04f, 1f), new Vector2(0.20f, 1f), new Vector2(0f, -540f), new Vector2(0f, -496f), () =>
+                new Vector2(0.045f, 1f), new Vector2(0.20f, 1f), new Vector2(0f, -544f), new Vector2(0f, -500f), () =>
                 {
                     if (LanRoomBridge.I.IsConnectedClient) return;
                     GameSession.I.Profile.selectedFloor = Mathf.Max(1, GameSession.I.Profile.selectedFloor - 1);
@@ -466,13 +466,13 @@ namespace AbyssGame
                     RefreshUI();
                 });
 
-            var floorFrame = GameUIKit.MakeStyledPanel("FloorBadge", left.transform, UIPanelStyle.Ornate,
-                new Vector2(0.22f, 1f), new Vector2(0.78f, 1f), new Vector2(0f, -540f), new Vector2(0f, -496f));
-            _floorTxt = GameUIKit.MakeText("FloorLbl", floorFrame.transform, "", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var floorFrame = GameUIKit.MakeStyledPanel("FloorBadge", left.transform, UIPanelStyle.Inventory,
+                new Vector2(0.22f, 1f), new Vector2(0.78f, 1f), new Vector2(0f, -544f), new Vector2(0f, -500f));
+            _floorTxt = GameUIKit.MakeText("FloorLbl", floorFrame.transform, "", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(12f, 4f), new Vector2(-12f, -4f));
 
             GameUIKit.MakeStyledButton("FloorPlus", left.transform, "+", 22, UIButtonStyle.Secondary,
-                new Vector2(0.80f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -540f), new Vector2(0f, -496f), () =>
+                new Vector2(0.80f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -544f), new Vector2(0f, -500f), () =>
                 {
                     if (LanRoomBridge.I.IsConnectedClient) return;
                     int maxUnlock = Mathf.Max(3, GameSession.I.Profile.highestFloor + 1);
@@ -523,23 +523,23 @@ namespace AbyssGame
                 _slotCards[i] = card.gameObject;
 
                 // Portrait Frame
-                var pFrame = GameUIKit.MakeStyledPanel("PortraitFrame", card.transform, UIPanelStyle.Ornate,
-                    new Vector2(0.06f, 0.54f), new Vector2(0.42f, 0.93f), Vector2.zero, Vector2.zero);
+                var pFrame = GameUIKit.MakeStyledPanel("PortraitFrame", card.transform, UIPanelStyle.Inventory,
+                    new Vector2(0.07f, 0.56f), new Vector2(0.42f, 0.90f), Vector2.zero, Vector2.zero);
 
                 var pImg = GameUIKit.MakePanel("Ic", pFrame.transform,
-                    new Vector2(0.06f, 0.06f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero, Color.white);
+                    new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero, Color.white);
                 pImg.preserveAspect = true;
                 _slotPortraits[i] = pImg;
 
-                _slotTitleTxts[i] = GameUIKit.MakeText("SlotTitle", card.transform, "", 16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                    new Vector2(0.45f, 0.56f), new Vector2(0.95f, 0.93f), Vector2.zero, Vector2.zero);
+                _slotTitleTxts[i] = GameUIKit.MakeText("SlotTitle", card.transform, "", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                    new Vector2(0.45f, 0.56f), new Vector2(0.93f, 0.90f), Vector2.zero, Vector2.zero);
 
-                _slotSubTxts[i] = GameUIKit.MakeText("SlotSub", card.transform, "", 13, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.UpperLeft,
-                    new Vector2(0.06f, 0.36f), new Vector2(0.94f, 0.53f), Vector2.zero, Vector2.zero);
+                _slotSubTxts[i] = GameUIKit.MakeText("SlotSub", card.transform, "", 12, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                    new Vector2(0.07f, 0.37f), new Vector2(0.93f, 0.54f), Vector2.zero, Vector2.zero);
 
                 // Cycle Class Buttons (Clients can edit ONLY their own assigned slot; Host edits Host/AI slots)
                 GameUIKit.MakeStyledButton("PrevCls", card.transform, "◄", 14, UIButtonStyle.Secondary,
-                    new Vector2(0.06f, 0.20f), new Vector2(0.28f, 0.34f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(0.07f, 0.21f), new Vector2(0.28f, 0.35f), Vector2.zero, Vector2.zero, () =>
                     {
                         if (LanRoomBridge.I.IsConnectedClient && slot != LanRoomBridge.I.LocalSlotIndex) return;
                         var m = GameSession.I.Party[slot];
@@ -552,10 +552,10 @@ namespace AbyssGame
                     });
 
                 GameUIKit.MakeText("CycleHint", card.transform, "Đổi Class", 12, FontStyle.Bold, GameUIKit.ColMuted, TextAnchor.MiddleCenter,
-                    new Vector2(0.28f, 0.20f), new Vector2(0.72f, 0.34f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.28f, 0.21f), new Vector2(0.72f, 0.35f), Vector2.zero, Vector2.zero);
 
                 GameUIKit.MakeStyledButton("NextCls", card.transform, "►", 14, UIButtonStyle.Secondary,
-                    new Vector2(0.72f, 0.20f), new Vector2(0.94f, 0.34f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(0.72f, 0.21f), new Vector2(0.93f, 0.35f), Vector2.zero, Vector2.zero, () =>
                     {
                         if (LanRoomBridge.I.IsConnectedClient && slot != LanRoomBridge.I.LocalSlotIndex) return;
                         var m = GameSession.I.Party[slot];
@@ -567,8 +567,8 @@ namespace AbyssGame
                         RefreshUI();
                     });
 
-                _readyBtns[i] = GameUIKit.MakeStyledButton("ReadyBtn", card.transform, "SẴN SÀNG", 14, UIButtonStyle.Selected,
-                    new Vector2(0.06f, 0.04f), new Vector2(0.94f, 0.175f), Vector2.zero, Vector2.zero, () =>
+                _readyBtns[i] = GameUIKit.MakeStyledButton("ReadyBtn", card.transform, "SẴN SÀNG", 13, UIButtonStyle.Selected,
+                    new Vector2(0.07f, 0.06f), new Vector2(0.93f, 0.19f), Vector2.zero, Vector2.zero, () =>
                     {
                         if (LanRoomBridge.I.IsConnectedClient && slot != LanRoomBridge.I.LocalSlotIndex) return;
                         var m = GameSession.I.Party[slot];
@@ -804,7 +804,7 @@ namespace AbyssGame
                 new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(24f, 24f), new Vector2(420f, -80f), 0.86f);
 
             GameUIKit.MakeText("GridTitle", leftGrid.transform, "HỆ PHÁI THỢ SĂN", 14, FontStyle.Bold, GameUIKit.ColGold, TextAnchor.MiddleLeft,
-                new Vector2(0.04f, 0.942f), new Vector2(0.96f, 0.988f), Vector2.zero, Vector2.zero);
+                new Vector2(0.055f, 0.935f), new Vector2(0.945f, 0.978f), Vector2.zero, Vector2.zero);
 
             for (int i = 0; i < 10; i++)
             {
@@ -812,10 +812,10 @@ namespace AbyssGame
                 ClassDef c = GameDB.Classes[i];
                 int col = i % 2;
                 int row = i / 2;
-                float xMin = 0.032f + col * 0.482f;
-                float xMax = xMin + 0.454f;
-                float yMax = 0.930f - row * 0.184f;
-                float yMin = yMax - 0.168f;
+                float xMin = 0.044f + col * 0.468f;
+                float xMax = xMin + 0.444f;
+                float yMax = 0.922f - row * 0.180f;
+                float yMin = yMax - 0.164f;
 
                 var btn = GameUIKit.MakeStyledButton("Class_" + c.name, leftGrid.transform, "", 14, UIButtonStyle.Secondary,
                     new Vector2(xMin, yMin), new Vector2(xMax, yMax), Vector2.zero, Vector2.zero, () =>
@@ -880,11 +880,8 @@ namespace AbyssGame
 
         private static Image CreateCharcoalGothicPanel(string name, Transform parent, Vector2 aMin, Vector2 aMax, Vector2 oMin, Vector2 oMax, float alpha)
         {
-            var img = GameUIKit.MakePanel(name, parent, aMin, aMax, oMin, oMax, new Color(0.075f, 0.068f, 0.078f, alpha));
-            var outl = img.gameObject.AddComponent<Outline>();
-            outl.effectColor = new Color(0.76f, 0.58f, 0.25f, 0.90f);
-            outl.effectDistance = new Vector2(1.5f, -1.5f);
-            return img;
+            return GameUIKit.MakeStyledPanel(name, parent, UIPanelStyle.Standard, aMin, aMax, oMin, oMax,
+                new Color(0.98f, 0.94f, 0.88f, Mathf.Clamp(alpha + 0.08f, 0.85f, 0.98f)));
         }
 
         private void Build3DPreviewStage()
@@ -989,55 +986,62 @@ namespace AbyssGame
                     if (gng != null)
                         gng.PlayComboOrHeavy(_previewClass, 2, playedStep == 2, rootPos, facing);
 
-                    if (_previewClass == 4)
+                    if (_previewClass == 4 || _previewClass == 5 || _previewClass == 8)
                     {
-                        Vector3 bowMuzzle = wRig != null ? wRig.GetProjectileSpawnWorldPos(origin, fwd) : (origin + fwd * 0.55f);
-                        AbyssalDungeon.VFX.VFXManager.EnsureInstance()?.SpawnVFX(
-                            AbyssalDungeon.VFX.VFXType.Wpn_MuzzleCastBurst, bowMuzzle, facing, 0.30f, accent, null, 0.85f);
-                        CombatFeelManager.I.SpawnThrustPierce(bowMuzzle, facing, accent, 0.95f);
-                    }
-                    else if (_previewClass == 5 || _previewClass == 8)
-                    {
-                        Vector3 staffEmit = wRig != null ? wRig.GetProjectileSpawnWorldPos(origin, fwd) : (origin + fwd * 1.0f);
-                        AbyssalDungeon.VFX.VFXManager.EnsureInstance()?.SpawnVFX(
-                            AbyssalDungeon.VFX.VFXType.Wpn_SpellImpact, staffEmit, facing, 0.40f, accent, null, 0.95f);
+                        Color unifiedCol = CombatFeelManager.GetUnifiedClassVfxColor(_previewClass, accent);
+                        Vector3 muzzle = wRig != null ? wRig.GetProjectileSpawnWorldPos(origin, fwd) : (origin + fwd * 0.85f);
+                        var demoProj = new GameObject("PreviewHelixShot");
+                        demoProj.transform.position = muzzle;
+                        demoProj.transform.rotation = facing;
+                        AbyssalDungeon.VFX.WeaponVfxFactory.BuildProjectile3DVisual(
+                            demoProj, _previewClass == 4, unifiedCol, playedStep == 2, out Material demoTrailMat, _previewClass, true);
+                        var mover = demoProj.AddComponent<PreviewLinearProjectileFx>();
+                        mover.Init(fwd * 15f, 0.36f, demoTrailMat);
                     }
                     else
                     {
                         bool heavy = (playedStep == 2 || _previewClass == 2 || _previewClass == 1);
-                        CombatFeelManager.I.SpawnSlashArc(
-                            origin + fwd * 0.14f, facing,
-                            heavy ? 1.85f : 1.50f,
-                            heavy ? 155f : 132f,
-                            playedStep == 1 ? 20f : -16f,
-                            Color.Lerp(accent, Color.white, 0.52f),
-                            accent,
-                            heavy ? 0.28f : 0.22f,
-                            heavy ? 0.92f : 0.65f,
-                            playedStep == 1);
+                        bool isBladed = (_previewClass == 0 || _previewClass == 2 || _previewClass == 3 || _previewClass == 6);
+                        Color edgeTint = CombatFeelManager.GetUnifiedClassVfxColor(_previewClass, accent);
+                        if (playedStep == 2 && isBladed)
+                        {
+                            CombatFeelManager.I.SpawnTsubameCrossSlash(
+                                origin + fwd * 0.16f, facing,
+                                1.92f, 165f, edgeTint, 0.30f, 0.74f, tripleCross: (_previewClass == 3 || _previewClass == 0));
+                        }
+                        else
+                        {
+                            CombatFeelManager.I.SpawnSlashArc(
+                                origin + fwd * 0.14f, facing,
+                                heavy ? 1.85f : 1.55f,
+                                heavy ? 158f : 138f,
+                                playedStep == 1 ? 22f : -18f,
+                                new Color(0.96f, 0.98f, 1.0f),
+                                edgeTint,
+                                heavy ? 0.28f : 0.22f,
+                                heavy ? 0.82f : 0.62f,
+                                playedStep == 1);
+                        }
                     }
                 }
                 else if (trigger == "Cast")
                 {
-                    GameAudio.I.PlaySfx(GameSfx.Magic, 0.72f);
-                    SkillKind previewKind = cls.skills != null && cls.skills.Length > 3 ? cls.skills[3].kind : SkillKind.SelfAoE;
+                    Color unifiedCol = CombatFeelManager.GetUnifiedClassVfxColor(_previewClass, accent);
+                    SkillDef ultDef = cls.skills != null && cls.skills.Length > 3 ? cls.skills[3] : null;
+                    SkillKind previewKind = ultDef != null ? ultDef.kind : SkillKind.SelfAoE;
+                    GameAudio.I.PlayWeaponSkill(_previewClass, ultDef, 3, 0.85f);
                     if (gng != null)
-                        gng.PlayClassSkill(_previewClass, 3, previewKind, rootPos, rootPos + fwd * 1.6f, facing);
-
-                    if (_previewClass == 1 || _previewClass == 9)
-                        CombatFeelManager.I.SpawnShieldAegisBlock(origin + fwd * 0.55f, facing, accent, 1.05f);
-                    else if (_previewClass == 3 || _previewClass == 7)
-                        CombatFeelManager.I.SpawnThrustPierce(origin + fwd * 0.55f, facing, accent, 1.10f);
-                    else
-                        CombatFeelManager.I.SpawnWhirlwindSlash(rootPos + Vector3.up * 0.45f, facing, 2.0f, accent);
+                        gng.PlayClassSkill(_previewClass, 3, previewKind, rootPos, rootPos + fwd * 1.6f, facing, unifiedCol);
                 }
                 else
                 {
                     GameAudio.I.PlaySfx(GameSfx.Dodge, 0.65f);
-                    Color mistTint = Color.Lerp(new Color(0.45f, 0.44f, 0.50f, 1f), accent, 0.48f);
-                    mistTint.a = 0.42f;
-                    AbyssalDungeon.VFX.VFXManager.EnsureInstance()?.SpawnVFX(
-                        AbyssalDungeon.VFX.VFXType.DodgeTrail, rootPos + Vector3.up * 0.70f, facing, 0.85f, mistTint, null, 1.0f);
+                    GlassAfterimagePool.SpawnCharacterGlassAfterimage(
+                        _previewModel.transform,
+                        accent,
+                        duration: 0.68f,
+                        baseOpacity: 0.94f,
+                        driftVelocity: -fwd * 1.35f);
                 }
                 return;
             }
@@ -1186,12 +1190,12 @@ namespace AbyssGame
 
                 GameUIKit.MakeText("SkTitle", skCard.transform,
                     $"<color=#D9B057>[{keyTag}]</color> {sk.name}",
-                    14, FontStyle.Bold, s == 3 ? GameUIKit.ColGoldBright : GameUIKit.ColParchment, TextAnchor.UpperLeft,
-                    Vector2.zero, Vector2.one, new Vector2(68f, 34f), new Vector2(-12f, -8f));
+                    13, FontStyle.Bold, s == 3 ? GameUIKit.ColGoldBright : GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                    Vector2.zero, Vector2.one, new Vector2(68f, 32f), new Vector2(-14f, -12f));
 
                 string shortDesc = sk.desc != null && sk.desc.Length > 52 ? (sk.desc.Substring(0, 49) + "...") : (sk.desc ?? "");
-                GameUIKit.MakeText("SkDesc", skCard.transform, shortDesc, 12, FontStyle.Normal, new Color(0.78f, 0.73f, 0.62f), TextAnchor.LowerLeft,
-                    Vector2.zero, Vector2.one, new Vector2(68f, 8f), new Vector2(-12f, -34f));
+                GameUIKit.MakeText("SkDesc", skCard.transform, shortDesc, 11, FontStyle.Normal, new Color(0.78f, 0.73f, 0.62f), TextAnchor.MiddleLeft,
+                    Vector2.zero, Vector2.one, new Vector2(68f, 10f), new Vector2(-14f, -34f));
             }
 
             // 4. 3 Build Specializations + Confirm Button
@@ -1229,6 +1233,32 @@ namespace AbyssGame
                     GameSession.GoToScene(GameSession.I.ReturnSceneAfterClassSelect);
                 },
                 GameUIKit.GetIcon("check_seal"));
+        }
+    }
+
+    internal sealed class PreviewLinearProjectileFx : MonoBehaviour
+    {
+        private Vector3 _vel;
+        private float _life;
+        private Material _ownedMat;
+
+        public void Init(Vector3 velocity, float lifetime, Material ownedMat)
+        {
+            _vel = velocity;
+            _life = lifetime;
+            _ownedMat = ownedMat;
+        }
+
+        private void Update()
+        {
+            transform.position += _vel * Time.deltaTime;
+            _life -= Time.deltaTime;
+            if (_life <= 0f) Destroy(gameObject);
+        }
+
+        private void OnDestroy()
+        {
+            if (_ownedMat != null) Destroy(_ownedMat);
         }
     }
 }

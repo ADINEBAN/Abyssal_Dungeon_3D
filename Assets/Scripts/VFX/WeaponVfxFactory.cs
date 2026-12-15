@@ -493,66 +493,272 @@ namespace AbyssalDungeon.VFX
             return auraRoot;
         }
 
-        /// <summary>
-        /// Builds a sculpted 3D Blender projectile visual (SM_Vfx_WpnArrowBolt for bows, SM_Vfx_WpnSpellBoltCore for spells)
-        /// plus a URP runic TrailRenderer on a spawned projectile GameObject.
-        /// </summary>
-        public static TrailRenderer BuildProjectile3DVisual(GameObject projGo, bool isArrow, Color color, bool empowered, out Material ownedTrailMat)
+        public enum WeaponProjectileStyle
         {
-            ownedTrailMat = null;
+            BowWindHelix = 0,
+            MageArcaneRibbon = 1,
+            DruidNatureCoil = 2,
+            WarlockSoulRibbon = 3,
+            ClericHolySpear = 4,
+            GenericBolt = 5
+        }
 
-            // Arrows use the sleek real 3D Gothic arrow mesh + a thin wind trail (never the oversized spiral ribbon cone!)
-            if (!isArrow)
+        private static readonly Dictionary<WeaponProjectileStyle, Mesh> _helixMeshCache = new Dictionary<WeaponProjectileStyle, Mesh>(8);
+        private static Material _sharedProjRibbonMat;
+        private static readonly int PropProjCoreColor = Shader.PropertyToID("_CoreColor");
+        private static readonly int PropProjRibbonA   = Shader.PropertyToID("_RibbonColorA");
+        private static readonly int PropProjRibbonB   = Shader.PropertyToID("_RibbonColorB");
+        private static readonly int PropProjFlowSpeed = Shader.PropertyToID("_FlowSpeed");
+        private static readonly int PropProjOpacity   = Shader.PropertyToID("_Opacity");
+
+        public static WeaponProjectileStyle GetProjectileStyleForClass(int classId, bool isArrow)
+        {
+            if (isArrow || classId == 4) return WeaponProjectileStyle.BowWindHelix;
+            switch (classId)
             {
-                Mesh projMesh = LoadWeaponMesh("SM_Vfx_WpnSpellBoltCore");
-                var visualChild = new GameObject("SpellBoltCore3D");
-                visualChild.transform.SetParent(projGo.transform, false);
-                visualChild.transform.localScale = Vector3.one * (empowered ? 0.56f : 0.42f);
+                case 5: return WeaponProjectileStyle.MageArcaneRibbon;
+                case 8: return WeaponProjectileStyle.DruidNatureCoil;
+                case 6: return WeaponProjectileStyle.WarlockSoulRibbon;
+                case 9: return WeaponProjectileStyle.ClericHolySpear;
+                default: return WeaponProjectileStyle.GenericBolt;
+            }
+        }
 
-                if (projMesh != null)
+        private static Material GetSharedProjectileRibbonMaterial()
+        {
+            if (_sharedProjRibbonMat != null) return _sharedProjRibbonMat;
+            Shader sh = Resources.Load<Shader>("Shaders/AbyssalProjectileRibbon")
+                        ?? Shader.Find("AbyssalDungeon/ProjectileRibbon")
+                        ?? Shader.Find("Universal Render Pipeline/Particles/Unlit")
+                        ?? Shader.Find("Sprites/Default");
+            _sharedProjRibbonMat = new Material(sh) { name = "M_AbyssalProjectileRibbon", enableInstancing = true };
+            return _sharedProjRibbonMat;
+        }
+
+        private static Mesh GetOrBuildHelicalProjectileMesh(WeaponProjectileStyle style)
+        {
+            if (_helixMeshCache.TryGetValue(style, out Mesh cached) && cached != null)
+                return cached;
+
+            float length, radius, turns, ribWidth, tipLen, tipHalfW;
+            switch (style)
+            {
+                case WeaponProjectileStyle.BowWindHelix:
+                    length = 1.48f; radius = 0.115f; turns = 1.85f; ribWidth = 0.036f; tipLen = 0.34f; tipHalfW = 0.068f;
+                    break;
+                case WeaponProjectileStyle.MageArcaneRibbon:
+                    length = 1.64f; radius = 0.155f; turns = 1.25f; ribWidth = 0.052f; tipLen = 0.36f; tipHalfW = 0.088f;
+                    break;
+                case WeaponProjectileStyle.DruidNatureCoil:
+                    length = 1.54f; radius = 0.145f; turns = 2.35f; ribWidth = 0.042f; tipLen = 0.34f; tipHalfW = 0.080f;
+                    break;
+                case WeaponProjectileStyle.WarlockSoulRibbon:
+                    length = 1.70f; radius = 0.165f; turns = 1.38f; ribWidth = 0.056f; tipLen = 0.38f; tipHalfW = 0.092f;
+                    break;
+                case WeaponProjectileStyle.ClericHolySpear:
+                    length = 1.56f; radius = 0.110f; turns = 1.60f; ribWidth = 0.038f; tipLen = 0.38f; tipHalfW = 0.075f;
+                    break;
+                default:
+                    length = 1.28f; radius = 0.105f; turns = 1.45f; ribWidth = 0.034f; tipLen = 0.30f; tipHalfW = 0.068f;
+                    break;
+            }
+
+            var verts = new List<Vector3>(180);
+            var uvs   = new List<Vector2>(180);
+            var cols  = new List<Color>(180);
+            var tris  = new List<int>(360);
+
+            void AddQuad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector2 ua, Vector2 ub, Vector2 uc, Vector2 ud, Color ca, Color cb, Color cc, Color cd)
+            {
+                int idx = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
+                uvs.Add(ua); uvs.Add(ub); uvs.Add(uc); uvs.Add(ud);
+                cols.Add(ca); cols.Add(cb); cols.Add(cc); cols.Add(cd);
+                tris.Add(idx); tris.Add(idx + 1); tris.Add(idx + 2);
+                tris.Add(idx); tris.Add(idx + 2); tris.Add(idx + 3);
+            }
+
+            // 1. White-hot razor arrowhead / lance tip (2 crossed slim diamond blades along +Z)
+            Color tipCore = new Color(1f, 0f, 0f, 1.0f);
+            Color tipEdge = new Color(1f, 0f, 0f, 0.85f);
+            Color tipTail = new Color(1f, 0f, 0f, 0.0f);
+            float zFront = tipLen * 0.65f;
+            float zMid   = -tipLen * 0.10f;
+            float zBack  = -tipLen * 0.45f;
+            for (int plane = 0; plane < 2; plane++)
+            {
+                Vector3 side = plane == 0 ? Vector3.right : Vector3.up;
+                AddQuad(
+                    new Vector3(0f, 0f, zFront),
+                    side * tipHalfW + new Vector3(0f, 0f, zMid),
+                    new Vector3(0f, 0f, zBack),
+                    -side * tipHalfW + new Vector3(0f, 0f, zMid),
+                    new Vector2(0f, 0.5f), new Vector2(0.14f, 1f), new Vector2(0.24f, 0.5f), new Vector2(0.14f, 0f),
+                    tipCore, tipEdge, tipTail, tipEdge);
+            }
+
+            // 2. Razor-thin luminous centerline needle spine (2 crossed thin quads)
+            float spineLen = length * 0.78f;
+            float spineW = 0.015f;
+            for (int plane = 0; plane < 2; plane++)
+            {
+                Vector3 side = plane == 0 ? Vector3.right : Vector3.up;
+                AddQuad(
+                    side * spineW + new Vector3(0f, 0f, zMid),
+                    -side * spineW + new Vector3(0f, 0f, zMid),
+                    -side * (spineW * 0.25f) + new Vector3(0f, 0f, -spineLen),
+                    side * (spineW * 0.25f) + new Vector3(0f, 0f, -spineLen),
+                    new Vector2(0.05f, 1f), new Vector2(0.05f, 0f), new Vector2(0.85f, 0f), new Vector2(0.85f, 1f),
+                    new Color(0.95f, 0f, 0f, 0.85f), new Color(0.95f, 0f, 0f, 0.85f),
+                    new Color(0.90f, 0f, 0f, 0.0f), new Color(0.90f, 0f, 0f, 0.0f));
+            }
+
+            // 3. Twin intertwining calligraphic helical ribbons spiraling cleanly around flight axis (-Z)
+            const int segs = 28;
+            for (int rIdx = 0; rIdx < 2; rIdx++)
+            {
+                float phaseOff = rIdx * Mathf.PI;
+                float ribBlend = rIdx == 0 ? 0f : 1f;
+                int baseV = verts.Count;
+
+                for (int i = 0; i <= segs; i++)
                 {
-                    visualChild.AddComponent<MeshFilter>().sharedMesh = projMesh;
-                    var mr = visualChild.AddComponent<MeshRenderer>();
-                    mr.sharedMaterial = GetWeaponAuraMaterial(
-                        "M_Wpn_SpellBolt3D",
-                        "T_Vfx_WpnRuneStreak",
-                        new Color(1.55f, 1.40f, 0.85f, 1f),
-                        new Color(0.55f, 0.40f, 1.05f, 1f),
-                        new Vector2(-3.2f, 0.2f),
-                        1.10f,
-                        0.0f);
-                    mr.shadowCastingMode = ShadowCastingMode.Off;
-                    mr.receiveShadows = false;
+                    float u = (float)i / segs;
+                    float z = Mathf.Lerp(zMid + 0.06f, -length, u);
+                    float ang = u * turns * Mathf.PI * 2f + phaseOff;
 
-                    var mpb = new MaterialPropertyBlock();
-                    Color core = Color.Lerp(color, Color.white, 0.45f);
-                    mpb.SetColor("_CoreColor", core * 1.35f);
-                    mpb.SetColor("_RimColor", color * 1.05f);
-                    mpb.SetFloat("_Opacity", 0.82f);
-                    mr.SetPropertyBlock(mpb);
+                    // Sleek swell from arrowhead -> full graceful coil -> delicate needle taper at tail
+                    float rEnv = Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.62f));
+                    float curR = radius * (0.14f + 0.96f * Mathf.Clamp01(rEnv));
+                    float wEnv = Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.74f));
+                    float hw = ribWidth * (0.12f + 0.95f * Mathf.Clamp01(wEnv));
+                    float alpha = Mathf.Clamp01(Mathf.Sin(Mathf.PI * Mathf.Pow(u, 0.58f)) * 1.18f);
 
-                    var spin = visualChild.AddComponent<WeaponProjectileSpin3D>();
-                    spin.SpinZ = 340f;
-                }
-                else
-                {
-                    var mat = CharacterVisualFactory.MakeMat(color, 0.9f, 0f, color * 1.8f);
-                    CharacterVisualFactory.Prim(PrimitiveType.Sphere, "FallbackOrb", visualChild.transform, Vector3.zero, new Vector3(0.18f, 0.18f, 0.34f), mat);
+                    Vector3 radial = new Vector3(Mathf.Cos(ang), Mathf.Sin(ang), 0f);
+                    Vector3 tang = new Vector3(-Mathf.Sin(ang), Mathf.Cos(ang), 0f);
+                    Vector3 center = radial * curR + new Vector3(0f, 0f, z);
+                    // Tilt ribbon bevel ~38 deg so its flat face is sculpted & visible from both top-down and side views!
+                    Vector3 widthAxis = (radial * 0.64f + tang * 0.42f + Vector3.forward * 0.64f).normalized;
+
+                    verts.Add(center - widthAxis * hw);
+                    verts.Add(center + widthAxis * hw);
+                    uvs.Add(new Vector2(u, 0f));
+                    uvs.Add(new Vector2(u, 1f));
+                    Color vc = new Color(0f, ribBlend, 0f, alpha);
+                    cols.Add(vc);
+                    cols.Add(vc);
+
+                    if (i < segs)
+                    {
+                        int b = baseV + i * 2;
+                        tris.Add(b + 0); tris.Add(b + 1); tris.Add(b + 3);
+                        tris.Add(b + 0); tris.Add(b + 3); tris.Add(b + 2);
+                    }
                 }
             }
 
-            var trailNode = new GameObject("ProjectileRuneTrail");
+            var mesh = new Mesh { name = "SM_HelixProj_" + style };
+            mesh.SetVertices(verts);
+            mesh.SetUVs(0, uvs);
+            mesh.SetColors(cols);
+            mesh.SetTriangles(tris, 0);
+            mesh.RecalculateNormals();
+            mesh.RecalculateBounds();
+            _helixMeshCache[style] = mesh;
+            return mesh;
+        }
+
+        private static void GetHelixPalette(WeaponProjectileStyle style, Color fallback, out Color core, out Color ribA, out Color ribB)
+        {
+            switch (style)
+            {
+                case WeaponProjectileStyle.BowWindHelix:
+                    core = new Color(2.35f, 2.50f, 2.42f, 1f);
+                    ribA = new Color(0.28f, 2.05f, 1.32f, 1f); // Luminous jade-emerald wind
+                    ribB = new Color(0.24f, 1.65f, 1.85f, 1f); // Pale turquoise-mint wind
+                    break;
+                case WeaponProjectileStyle.MageArcaneRibbon:
+                    core = new Color(2.30f, 2.45f, 2.65f, 1f);
+                    ribA = new Color(0.32f, 1.48f, 2.45f, 1f); // Bright starlight azure
+                    ribB = new Color(0.18f, 0.72f, 2.15f, 1f); // Deep sapphire arcane
+                    break;
+                case WeaponProjectileStyle.DruidNatureCoil:
+                    core = new Color(2.40f, 2.52f, 2.18f, 1f);
+                    ribA = new Color(0.75f, 2.15f, 0.22f, 1f); // Sunlit chartreuse-lime
+                    ribB = new Color(0.16f, 1.55f, 0.36f, 1f); // Vibrant forest emerald
+                    break;
+                case WeaponProjectileStyle.WarlockSoulRibbon:
+                    core = new Color(2.45f, 2.25f, 2.55f, 1f);
+                    ribA = new Color(1.95f, 0.28f, 1.65f, 1f); // Vivid magenta-violet soul
+                    ribB = new Color(0.85f, 0.16f, 1.95f, 1f); // Deep abyssal purple
+                    break;
+                case WeaponProjectileStyle.ClericHolySpear:
+                    core = new Color(2.55f, 2.45f, 2.15f, 1f);
+                    ribA = new Color(2.15f, 1.68f, 0.42f, 1f); // Sacred cathedral gold
+                    ribB = new Color(1.90f, 1.15f, 0.28f, 1f); // Warm radiant amber
+                    break;
+                default:
+                    core = Color.Lerp(fallback, Color.white, 0.65f) * 2.1f;
+                    ribA = fallback * 1.65f;
+                    ribB = Color.Lerp(fallback, new Color(0.3f, 0.15f, 0.45f), 0.35f) * 1.45f;
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Builds a sleek bespoke helical-ribbon 3D projectile visual (distinct silhouettes for Bow, Arcane Staff,
+        /// Nature Staff, Warlock Grimoire, and Cleric Smite) + crisp thin centerline trail with zero visual clutter!
+        /// </summary>
+        public static TrailRenderer BuildProjectile3DVisual(
+            GameObject projGo,
+            bool isArrow,
+            Color color,
+            bool empowered,
+            out Material ownedTrailMat,
+            int ownerClassId = -1,
+            bool isLocalPlayer = true)
+        {
+            ownedTrailMat = null;
+
+            WeaponProjectileStyle style = GetProjectileStyleForClass(ownerClassId, isArrow);
+            Mesh helixMesh = GetOrBuildHelicalProjectileMesh(style);
+            GetHelixPalette(style, color, out Color coreCol, out Color ribA, out Color ribB);
+
+            float sizeScale = (empowered ? 1.12f : 0.92f) * (isLocalPlayer ? 1.0f : 0.72f);
+            var visualChild = new GameObject("HelixProjectileRibbon3D");
+            visualChild.transform.SetParent(projGo.transform, false);
+            visualChild.transform.localScale = Vector3.one * sizeScale;
+            visualChild.AddComponent<MeshFilter>().sharedMesh = helixMesh;
+            var mr = visualChild.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = GetSharedProjectileRibbonMaterial();
+            mr.shadowCastingMode = ShadowCastingMode.Off;
+            mr.receiveShadows = false;
+
+            var mpb = new MaterialPropertyBlock();
+            mpb.SetColor(PropProjCoreColor, coreCol);
+            mpb.SetColor(PropProjRibbonA, ribA);
+            mpb.SetColor(PropProjRibbonB, ribB);
+            mpb.SetFloat(PropProjFlowSpeed, empowered ? 5.2f : 3.8f);
+            mpb.SetFloat(PropProjOpacity, isLocalPlayer ? 0.96f : 0.64f);
+            mr.SetPropertyBlock(mpb);
+
+            var spin = visualChild.AddComponent<WeaponProjectileSpin3D>();
+            spin.SpinZ = style == WeaponProjectileStyle.BowWindHelix ? 380f
+                       : (style == WeaponProjectileStyle.DruidNatureCoil ? 320f : 270f);
+
+            var trailNode = new GameObject("ProjectileCenterTrail");
             trailNode.transform.SetParent(projGo.transform, false);
             var tr = trailNode.AddComponent<TrailRenderer>();
-            tr.time = isArrow ? 0.085f : 0.11f;
+            tr.time = isArrow ? 0.085f : 0.105f;
             tr.minVertexDistance = 0.05f;
             tr.numCornerVertices = 2;
             tr.numCapVertices = 2;
             tr.shadowCastingMode = ShadowCastingMode.Off;
             tr.receiveShadows = false;
+            float trailW = (isArrow ? (empowered ? 0.068f : 0.042f) : (empowered ? 0.092f : 0.058f)) * (isLocalPlayer ? 1f : 0.72f);
             tr.widthCurve = new AnimationCurve(
-                new Keyframe(0f, isArrow ? (empowered ? 0.095f : 0.055f) : (empowered ? 0.16f : 0.10f)),
-                new Keyframe(0.45f, isArrow ? 0.035f : 0.065f),
+                new Keyframe(0f, trailW),
+                new Keyframe(0.45f, trailW * 0.45f),
                 new Keyframe(1f, 0f));
 
             Shader trailShader = Resources.Load<Shader>("Shaders/AbyssalWeaponTrail") ?? Shader.Find("AbyssalDungeon/WeaponTrail");
@@ -561,14 +767,14 @@ namespace AbyssalDungeon.VFX
                 ownedTrailMat = new Material(trailShader);
                 Texture2D tex = LoadWeaponTex("T_Vfx_WpnRuneStreak") ?? LoadWeaponTex("T_Vfx_EnergyTrail");
                 if (tex != null) ownedTrailMat.SetTexture("_MainTex", tex);
-                ownedTrailMat.SetColor("_MainColor", Color.Lerp(color, Color.white, 0.55f) * 1.4f);
-                ownedTrailMat.SetColor("_EdgeColor", color);
+                ownedTrailMat.SetColor("_MainColor", Color.Lerp(ribA, Color.white, 0.55f));
+                ownedTrailMat.SetColor("_EdgeColor", ribB * 0.72f);
                 ownedTrailMat.SetFloat("_Progress", 0.92f);
-                ownedTrailMat.SetFloat("_Opacity", 1.25f);
+                ownedTrailMat.SetFloat("_Opacity", isLocalPlayer ? 1.15f : 0.72f);
             }
             else
             {
-                ownedTrailMat = CharacterVisualFactory.MakeTransparentMat(new Color(color.r, color.g, color.b, 0.72f), color * 2f);
+                ownedTrailMat = CharacterVisualFactory.MakeTransparentMat(new Color(color.r, color.g, color.b, 0.65f), color * 1.8f);
             }
             tr.sharedMaterial = ownedTrailMat;
             return tr;

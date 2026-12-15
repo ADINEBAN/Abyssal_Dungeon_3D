@@ -130,16 +130,16 @@ namespace AbyssGame
                     float mult = 1f + 0.15f * (rank - 1);
                     GameUIKit.MakeText("SkTitle", card.transform,
                         $"[{hotkeys[k]}] {sk.name}   •   <color=#F8DC85>Cấp {rank}/5</color>",
-                        15, FontStyle.Bold, isUlt ? GameUIKit.ColGoldBright : sk.color, TextAnchor.UpperLeft,
-                        new Vector2(0.135f, 0.56f), new Vector2(0.77f, 0.92f), Vector2.zero, Vector2.zero);
+                        14, FontStyle.Bold, isUlt ? GameUIKit.ColGoldBright : sk.color, TextAnchor.MiddleLeft,
+                        new Vector2(0.135f, 0.56f), new Vector2(0.77f, 0.86f), Vector2.zero, Vector2.zero);
 
                     GameUIKit.MakeText("SkDesc", card.transform,
                         $"{sk.desc}\n<color=#BDA685>Hồi chiêu: {sk.cooldown:0.#}s   |   Mana: {sk.mana:0} MP   |   Sát thương / Hiệu quả: {(sk.power * mult * 100f):0}% ATK</color>",
-                        13, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.LowerLeft,
-                        new Vector2(0.135f, 0.22f), new Vector2(0.77f, 0.58f), Vector2.zero, Vector2.zero);
+                        12, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                        new Vector2(0.135f, 0.23f), new Vector2(0.77f, 0.56f), Vector2.zero, Vector2.zero);
 
                     var prog = GameUIKit.MakeBar("RankProg", card.transform, isUlt ? GameUIKit.ColGold : new Color(0.54f, 0.28f, 0.84f),
-                        new Vector2(0.135f, 0.06f), new Vector2(0.75f, 0.19f), Vector2.zero, Vector2.zero, 10);
+                        new Vector2(0.135f, 0.09f), new Vector2(0.75f, 0.21f), Vector2.zero, Vector2.zero, 10);
                     GameUIKit.SetBarRatio(prog.fill, rank / 5f);
 
                     bool canUp = p.skillPoints > 0 && rank < 5;
@@ -200,8 +200,8 @@ namespace AbyssGame
 
                 GameUIKit.MakeText("Hdr", left.transform,
                     $"TIẾN ĐỘ {roomCount} KHU VỰC HẦM NGỤC — TẦNG {GameSession.I.Profile.selectedFloor}",
-                    15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -42f), new Vector2(-18f, -8f));
+                    14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                    new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(18f, -46f), new Vector2(-18f, -16f));
 
                 int curIdx = dw.CurrentRoomIndex;
                 float stepY = Mathf.Min(0.118f, 0.86f / roomCount);
@@ -268,12 +268,12 @@ namespace AbyssGame
                     new Vector2(0.58f, 0f), new Vector2(1f, 1f), Vector2.zero, Vector2.zero);
 
                 GameUIKit.MakeIcon("DirIc", right.transform, GameUIKit.GetIcon("crown"),
-                    new Vector2(0.04f, 0.90f), new Vector2(0.13f, 0.975f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.05f, 0.88f), new Vector2(0.13f, 0.95f), Vector2.zero, Vector2.zero);
 
                 GameUIKit.MakeText("DirHdr", right.transform,
                     "PHÂN TÍCH AI ABYSS DIRECTOR",
-                    16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                    new Vector2(0.15f, 0.90f), new Vector2(0.96f, 0.98f), Vector2.zero, Vector2.zero);
+                    15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                    new Vector2(0.15f, 0.875f), new Vector2(0.95f, 0.955f), Vector2.zero, Vector2.zero);
 
                 var dir = AbyssDirectorAI.Instance;
                 float score = dir != null ? dir.PerformanceScore : 50f;

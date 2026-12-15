@@ -70,10 +70,11 @@ namespace AbyssGame
         private RectTransform _bossHpFill;
         private Text _bossTitleTxt, _bossSkillTxt;
 
-        // Minimap (192x192 crisp Gothic Fog-of-War + Door/Boss/Treasure/Objective markers)
+        // Minimap (256x256 Hand-Inked Antique Parchment Catacomb Map + Compass Rose + Portcullis/Boss/Treasure Sigils)
         private Texture2D _mapTex;
         private Color32[] _mapPixels;
-        private const int MapSize = 192;
+        private Color32[] _mapBasePixels;
+        private const int MapSize = 256;
         private float _mapRefreshTimer;
 
         // Modals
@@ -112,38 +113,38 @@ namespace AbyssGame
             // 1. TOP-CENTER: QUEST NOTIFICATION (Animated Bronze-Gold Gothic Frame)
             // =========================================================================
             var objBox = GameUIKit.MakeStyledPanel("HUD_QuestNotification", root, UIPanelStyle.Notification,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-390f, -92f), new Vector2(390f, -12f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-396f, -100f), new Vector2(396f, -12f),
                 panelUmberTint, GameUIKit.ColGold);
             _questRect = objBox.rectTransform;
             _questCg = objBox.gameObject.AddComponent<CanvasGroup>();
             _questCg.alpha = 1f;
 
             _questIconImg = GameUIKit.MakeIcon("QuestIcon", objBox.transform, GameUIKit.GetIcon("crown"),
-                new Vector2(0f, 0.18f), new Vector2(0f, 0.82f), new Vector2(16f, 0f), new Vector2(56f, 0f));
+                new Vector2(0f, 0.22f), new Vector2(0f, 0.78f), new Vector2(18f, 0f), new Vector2(56f, 0f));
 
-            _objectiveTxt = GameUIKit.MakeText("QuestTitle", objBox.transform, "TIẾN VÀO ĐẠI THÁNH ĐƯỜNG VỰC THẲM", 16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                new Vector2(0f, 0.48f), new Vector2(1f, 0.94f), new Vector2(64f, 0f), new Vector2(-64f, 0f));
+            _objectiveTxt = GameUIKit.MakeText("QuestTitle", objBox.transform, "TIẾN VÀO ĐẠI THÁNH ĐƯỜNG VỰC THẲM", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                new Vector2(0f, 0.48f), new Vector2(1f, 0.84f), new Vector2(64f, 0f), new Vector2(-64f, 0f));
 
             _directorTxt = GameUIKit.MakeText("QuestDesc", objBox.transform, "Khám phá các khu vực hầm ngục, thu thập cổ vật và tiêu diệt Abyssal Knight.", 12, FontStyle.Italic, GameUIKit.ColParchment, TextAnchor.MiddleCenter,
-                new Vector2(0f, 0.08f), new Vector2(1f, 0.48f), new Vector2(64f, 0f), new Vector2(-64f, 0f));
+                new Vector2(0f, 0.15f), new Vector2(1f, 0.47f), new Vector2(64f, 0f), new Vector2(-64f, 0f));
 
             // 2. Boss 3-Phase Health Bar (Engraved Dark Bronze & Blood-Crimson Frame below Quest Notification)
             var bossImg = GameUIKit.MakeStyledPanel("BossHealthPanel", root, UIPanelStyle.Ornate,
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-430f, -184f), new Vector2(430f, -98f),
+                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(-436f, -196f), new Vector2(436f, -106f),
                 new Color(1f, 0.90f, 0.86f, 0.98f), GameUIKit.ColDanger);
             _bossPanel = bossImg.gameObject;
 
             GameUIKit.MakeIcon("BossSkull", bossImg.transform, GameUIKit.GetIcon("skull_boss"),
-                new Vector2(0f, 0.48f), new Vector2(0f, 0.94f), new Vector2(14f, 0f), new Vector2(54f, 0f));
+                new Vector2(0f, 0.48f), new Vector2(0f, 0.85f), new Vector2(18f, 0f), new Vector2(54f, 0f));
 
-            _bossTitleTxt = GameUIKit.MakeText("BossTitle", bossImg.transform, "ABYSSAL KNIGHT — PHASE 1", 16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0.52f), new Vector2(0.62f, 0.96f), new Vector2(60f, 0f), Vector2.zero);
+            _bossTitleTxt = GameUIKit.MakeText("BossTitle", bossImg.transform, "ABYSSAL KNIGHT — PHASE 1", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.48f), new Vector2(0.62f, 0.86f), new Vector2(62f, 0f), Vector2.zero);
 
             _bossSkillTxt = GameUIKit.MakeText("BossSkill", bossImg.transform, "", 13, FontStyle.Bold, new Color(1f, 0.55f, 0.48f), TextAnchor.MiddleRight,
-                new Vector2(0.52f, 0.52f), new Vector2(1f, 0.96f), Vector2.zero, new Vector2(-18f, 0f));
+                new Vector2(0.52f, 0.48f), new Vector2(1f, 0.86f), Vector2.zero, new Vector2(-20f, 0f));
 
             var bossBar = GameUIKit.MakeBar("BossHpBar", bossImg.transform, hpCrimson,
-                new Vector2(0.025f, 0.12f), new Vector2(0.975f, 0.48f), Vector2.zero, Vector2.zero);
+                new Vector2(0.028f, 0.16f), new Vector2(0.972f, 0.45f), Vector2.zero, Vector2.zero);
             _bossHpFill = bossBar.fill;
 
             for (int pTick = 1; pTick <= 2; pTick++)
@@ -159,52 +160,74 @@ namespace AbyssGame
             // 3. TOP-LEFT: PARTY PANEL (Up to 4 Players, Avatar, Class, Lv, HP + MP, Status)
             // =========================================================================
             var partyBox = GameUIKit.MakeStyledPanel("HUD_PartyPanel", root, UIPanelStyle.Lobby,
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -342f), new Vector2(368f, -12f),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -366f), new Vector2(372f, -12f),
                 panelUmberTint, GameUIKit.ColBronze);
 
             GameUIKit.MakeIcon("PartyIc", partyBox.transform, GameUIKit.GetIcon("shield"),
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, -34f), new Vector2(36f, -10f));
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -42f), new Vector2(38f, -20f));
 
             GameUIKit.MakeText("PartyHeader", partyBox.transform, "TỔ ĐỘI THỢ SĂN", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 1f), new Vector2(0.58f, 1f), new Vector2(42f, -36f), new Vector2(0f, -8f));
+                new Vector2(0f, 1f), new Vector2(0.60f, 1f), new Vector2(44f, -44f), new Vector2(0f, -18f));
 
             _partyStatusTagTxt = GameUIKit.MakeText("PartyStatusTag", partyBox.transform, "CO-OP 4/4", 11, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleRight,
-                new Vector2(0.54f, 1f), new Vector2(1f, 1f), new Vector2(0f, -36f), new Vector2(-20f, -8f));
+                new Vector2(0.56f, 1f), new Vector2(1f, 1f), new Vector2(0f, -44f), new Vector2(-18f, -18f));
 
             _partyListRoot = GameUIKit.MakeRect("Members", partyBox.transform,
-                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(10f, 10f), new Vector2(-10f, -40f));
+                new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(14f, 14f), new Vector2(-14f, -48f));
 
             // =========================================================================
-            // 4. TOP-RIGHT: ORNATE MINIMAP + 4-BUTTON RIGHT-SIDE MENU ([I], [M], [K], [Esc])
+            // 4. TOP-RIGHT: ANTIQUE PARCHMENT CATACOMB MINIMAP + 4-BUTTON RIGHT-SIDE MENU
             // =========================================================================
             var mapFrame = GameUIKit.MakeStyledPanel("HUD_MinimapPanel", root, UIPanelStyle.Ornate,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-248f, -256f), new Vector2(-18f, -12f),
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-266f, -278f), new Vector2(-18f, -12f),
                 panelUmberTint, GameUIKit.ColGold);
 
-            GameUIKit.MakeText("MapTitle", mapFrame.transform, $"BẢN ĐỒ CỔ NGỮ • TẦNG {GameSession.I.Profile.selectedFloor}", 12, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(6f, -28f), new Vector2(-6f, -4f));
+            var mapTitleTxt = GameUIKit.MakeText("MapTitle", mapFrame.transform, $"BẢN ĐỒ HẦM NGỤC • TẦNG {GameSession.I.Profile.selectedFloor}", 11, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(14f, -38f), new Vector2(-14f, -15f));
+            mapTitleTxt.resizeTextForBestFit = true;
+            mapTitleTxt.resizeTextMinSize = 9;
+            mapTitleTxt.resizeTextMaxSize = 11;
 
-            var rawGo = GameUIKit.MakeRect("Radar", mapFrame.transform, Vector2.zero, Vector2.one, new Vector2(12f, 24f), new Vector2(-12f, -30f));
+            var rawGo = GameUIKit.MakeRect("Radar", mapFrame.transform, Vector2.zero, Vector2.one, new Vector2(16f, 34f), new Vector2(-16f, -40f));
             var rawImg = rawGo.gameObject.AddComponent<RawImage>();
-            _mapTex = new Texture2D(MapSize, MapSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Point, wrapMode = TextureWrapMode.Clamp };
+            _mapTex = new Texture2D(MapSize, MapSize, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear, wrapMode = TextureWrapMode.Clamp };
             _mapPixels = new Color32[MapSize * MapSize];
+            BuildAntiqueParchmentBackdrop();
             rawImg.texture = _mapTex;
 
             var radarOutline = rawGo.gameObject.AddComponent<Outline>();
-            radarOutline.effectColor = GameUIKit.ColBronze;
+            radarOutline.effectColor = new Color(0.32f, 0.22f, 0.11f, 0.92f);
             radarOutline.effectDistance = new Vector2(1.5f, -1.5f);
+
+            // Carved antique bronze compass rose cardinal markings tucked along the parchment rim
+            Color compassCol = new Color(0.86f, 0.72f, 0.42f, 0.85f);
+            var nLbl = GameUIKit.MakeText("CompN", rawGo, "B", 10, FontStyle.Bold, compassCol, TextAnchor.UpperCenter,
+                new Vector2(0.4f, 0.88f), new Vector2(0.6f, 1f), new Vector2(0f, 0f), new Vector2(0f, -2f));
+            nLbl.raycastTarget = false;
+            var sLbl = GameUIKit.MakeText("CompS", rawGo, "N", 10, FontStyle.Bold, compassCol, TextAnchor.LowerCenter,
+                new Vector2(0.4f, 0f), new Vector2(0.6f, 0.12f), new Vector2(0f, 2f), new Vector2(0f, 0f));
+            sLbl.raycastTarget = false;
+            var wLbl = GameUIKit.MakeText("CompW", rawGo, "T", 10, FontStyle.Bold, compassCol, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.42f), new Vector2(0.12f, 0.58f), new Vector2(4f, 0f), new Vector2(0f, 0f));
+            wLbl.raycastTarget = false;
+            var eLbl = GameUIKit.MakeText("CompE", rawGo, "Đ", 10, FontStyle.Bold, compassCol, TextAnchor.MiddleRight,
+                new Vector2(0.88f, 0.42f), new Vector2(1f, 0.58f), new Vector2(0f, 0f), new Vector2(-4f, 0f));
+            eLbl.raycastTarget = false;
 
             // Click minimap directly to expand into Tactical Map [M]
             var mapExpandBtn = rawGo.gameObject.AddComponent<Button>();
             mapExpandBtn.targetGraphic = rawImg;
             mapExpandBtn.onClick.AddListener(() => { GameAudio.I?.PlaySfx(GameSfx.Click, 0.5f); ToggleFullMapModal(); });
 
-            GameUIKit.MakeText("MapHint", mapFrame.transform, "Vàng: Bạn • Đỏ: Cửa khóa • [M] Mở rộng", 9, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.MiddleCenter,
-                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 9f), new Vector2(-14f, 25f));
+            var mapHintTxt = GameUIKit.MakeText("MapHint", mapFrame.transform, "Vàng: Bạn • Đỏ: Khóa • [M]", 10, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.MiddleCenter,
+                new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(14f, 14f), new Vector2(-14f, 32f));
+            mapHintTxt.resizeTextForBestFit = true;
+            mapHintTxt.resizeTextMinSize = 8;
+            mapHintTxt.resizeTextMaxSize = 10;
 
-            // Right-Side Menu (4 Gothic Buttons directly below Minimap)
+            // Right-Side Menu (4 Forged Medieval Plaques directly below Minimap)
             var rightMenu = GameUIKit.MakeRect("HUD_RightMenuPanel", root,
-                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-248f, -432f), new Vector2(-18f, -262f));
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-266f, -456f), new Vector2(-18f, -284f));
 
             GameUIKit.MakeStyledButton("BtnInv", rightMenu, "Hành Trang & Build [I]", 12, UIButtonStyle.Primary,
                 new Vector2(0f, 0.76f), new Vector2(1f, 1.00f), Vector2.zero, Vector2.zero,
@@ -231,25 +254,25 @@ namespace AbyssGame
             chImg.raycastTarget = false;
 
             var banImg = GameUIKit.MakeStyledPanel("Banner", root, UIPanelStyle.Notification,
-                new Vector2(0.5f, 0.76f), new Vector2(0.5f, 0.76f), new Vector2(-430f, -26f), new Vector2(430f, 26f),
+                new Vector2(0.5f, 0.76f), new Vector2(0.5f, 0.76f), new Vector2(-440f, -30f), new Vector2(440f, 30f),
                 panelUmberTint, GameUIKit.ColGoldBright);
             banImg.raycastTarget = false;
             _bannerBox = banImg.gameObject;
             _bannerRect = banImg.rectTransform;
             _bannerCg = _bannerBox.AddComponent<CanvasGroup>();
             _bannerCg.blocksRaycasts = false;
-            _bannerTxt = GameUIKit.MakeText("Txt", banImg.transform, "", 17, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, new Vector2(20f, 0f), new Vector2(-20f, 0f));
+            _bannerTxt = GameUIKit.MakeText("Txt", banImg.transform, "", 16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(26f, 12f), new Vector2(-26f, -12f));
             _bannerTxt.raycastTarget = false;
             _bannerBox.SetActive(false);
 
             var intImg = GameUIKit.MakeStyledPanel("InteractPrompt", root, UIPanelStyle.Notification,
-                new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f), new Vector2(-275f, -22f), new Vector2(275f, 22f),
+                new Vector2(0.5f, 0.23f), new Vector2(0.5f, 0.23f), new Vector2(-280f, -26f), new Vector2(280f, 26f),
                 panelUmberTint, GameUIKit.ColGoldBright);
             intImg.raycastTarget = false;
             _interactBox = intImg.gameObject;
-            _interactTxt = GameUIKit.MakeText("Txt", intImg.transform, "[F] Tương tác", 15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                Vector2.zero, Vector2.one, new Vector2(14f, 0f), new Vector2(-14f, 0f));
+            _interactTxt = GameUIKit.MakeText("Txt", intImg.transform, "[F] Tương tác", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(20f, 10f), new Vector2(-20f, -10f));
             _interactTxt.raycastTarget = false;
             _interactBox.SetActive(false);
 
@@ -259,7 +282,7 @@ namespace AbyssGame
             lootPanel.raycastTarget = false;
             _lootBox = lootPanel.gameObject;
             _lootFeedTxt = GameUIKit.MakeText("LootFeed", lootPanel.transform, "", 12, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleRight,
-                Vector2.zero, Vector2.one, new Vector2(14f, 8f), new Vector2(-14f, -8f));
+                Vector2.zero, Vector2.one, new Vector2(18f, 14f), new Vector2(-18f, -14f));
             _lootFeedTxt.raycastTarget = false;
             _lootBox.SetActive(false);
 
@@ -267,39 +290,39 @@ namespace AbyssGame
             // 6. BOTTOM-LEFT: PLAYER STATUS (Portrait, Class, Lv, Gold, HP, MP, Stamina, EXP)
             // =========================================================================
             var playerBox = GameUIKit.MakeStyledPanel("HUD_PlayerStatusPanel", root, UIPanelStyle.Ornate,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(18f, 16f), new Vector2(468f, 198f),
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(18f, 16f), new Vector2(474f, 204f),
                 panelUmberTint, GameUIKit.ColGold);
 
             ClassDef cls = GameDB.GetClass(GameSession.I.Profile.selectedClass);
-            var portraitFrame = GameUIKit.MakeStyledPanel("PortraitBox", playerBox.transform, UIPanelStyle.Character,
-                new Vector2(0f, 0.25f), new Vector2(0f, 0.92f), new Vector2(14f, 0f), new Vector2(102f, 0f),
+            var portraitFrame = GameUIKit.MakeStyledPanel("PortraitBox", playerBox.transform, UIPanelStyle.Inventory,
+                new Vector2(0f, 0.24f), new Vector2(0f, 0.88f), new Vector2(16f, 0f), new Vector2(102f, 0f),
                 null, GameUIKit.ColGold);
             Sprite clsIcon = GameUIKit.GetClassIcon(cls.id);
             if (clsIcon != null)
             {
                 GameUIKit.MakeIcon("ClsIcon", portraitFrame.transform, clsIcon,
-                    new Vector2(0.06f, 0.06f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
             }
 
             // Engraved Level Medallion tucked neatly at bottom-right of portrait
             var lvBadge = GameUIKit.MakePanel("LvBadge", portraitFrame.transform,
-                new Vector2(0.48f, 0.0f), new Vector2(1.02f, 0.28f), Vector2.zero, Vector2.zero,
+                new Vector2(0.46f, 0.02f), new Vector2(0.98f, 0.28f), Vector2.zero, Vector2.zero,
                 new Color(0.08f, 0.06f, 0.05f, 0.96f), GameUIKit.ColGoldBright);
-            _levelBadgeTxt = GameUIKit.MakeText("LvTxt", lvBadge.transform, "Lv.1", 11, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
+            _levelBadgeTxt = GameUIKit.MakeText("LvTxt", lvBadge.transform, "Lv.1", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
                 Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
 
-            _heroMetaTxt = GameUIKit.MakeText("HeroMeta", playerBox.transform, "", 14, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0.77f), new Vector2(0.68f, 0.95f), new Vector2(110f, 0f), Vector2.zero);
+            _heroMetaTxt = GameUIKit.MakeText("HeroMeta", playerBox.transform, "", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.72f), new Vector2(0.68f, 0.89f), new Vector2(110f, 0f), Vector2.zero);
 
             // Dedicated Gold Plaque with Gold Coin Icon
             GameUIKit.MakeIcon("GoldIc", playerBox.transform, GameUIKit.GetIcon("gold"),
-                new Vector2(0.69f, 0.78f), new Vector2(0.75f, 0.94f), Vector2.zero, Vector2.zero);
+                new Vector2(0.69f, 0.73f), new Vector2(0.75f, 0.88f), Vector2.zero, Vector2.zero);
             _goldTxt = GameUIKit.MakeText("GoldTxt", playerBox.transform, "0 G", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleRight,
-                new Vector2(0.74f, 0.77f), new Vector2(1f, 0.95f), Vector2.zero, new Vector2(-14f, 0f));
+                new Vector2(0.74f, 0.72f), new Vector2(1f, 0.89f), Vector2.zero, new Vector2(-18f, 0f));
 
             // HP Bar (Crimson Red) + Top-Edge Gold Shield Strip (never obscures HP text!)
             var hpBar = GameUIKit.MakeBar("HpBar", playerBox.transform, hpCrimson,
-                new Vector2(0f, 0.56f), new Vector2(1f, 0.75f), new Vector2(110f, 0f), new Vector2(-14f, 0f), 12);
+                new Vector2(0f, 0.53f), new Vector2(1f, 0.70f), new Vector2(110f, 0f), new Vector2(-18f, 0f), 11);
             _hpFill = hpBar.fill;
             _hpTxt = hpBar.label;
 
@@ -311,24 +334,24 @@ namespace AbyssGame
 
             // MP Bar (Sapphire Blue)
             var mpBar = GameUIKit.MakeBar("MpBar", playerBox.transform, mpSapphire,
-                new Vector2(0f, 0.38f), new Vector2(1f, 0.54f), new Vector2(110f, 0f), new Vector2(-14f, 0f), 12);
+                new Vector2(0f, 0.37f), new Vector2(1f, 0.51f), new Vector2(110f, 0f), new Vector2(-18f, 0f), 11);
             _mpFill = mpBar.fill;
             _mpTxt = mpBar.label;
 
             // Stamina Bar (Emerald Green)
             var staBar = GameUIKit.MakeBar("StaBar", playerBox.transform, staEmerald,
-                new Vector2(0f, 0.21f), new Vector2(1f, 0.36f), new Vector2(110f, 0f), new Vector2(-14f, 0f), 11);
+                new Vector2(0f, 0.22f), new Vector2(1f, 0.35f), new Vector2(110f, 0f), new Vector2(-18f, 0f), 11);
             _staFill = staBar.fill;
             _staTxt = staBar.label;
 
             // EXP Bar (Antique Gold)
             var expBar = GameUIKit.MakeBar("ExpBar", playerBox.transform, expGold,
-                new Vector2(0f, 0.05f), new Vector2(1f, 0.18f), new Vector2(14f, 0f), new Vector2(-14f, 0f), 11);
+                new Vector2(0f, 0.08f), new Vector2(1f, 0.20f), new Vector2(16f, 0f), new Vector2(-18f, 0f), 10);
             _expFill = expBar.fill;
             _expTxt = expBar.label;
 
             _statusTxt = GameUIKit.MakeText("Statuses", root, "", 13, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(22f, 202f), new Vector2(540f, 228f));
+                new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(22f, 208f), new Vector2(540f, 234f));
 
             // =========================================================================
             // 7. BOTTOM-CENTER: SKILL HOTBAR (LMB, RMB/X, Q/1, 2/Z, E/3, R/4, Shift, Space, H)
@@ -338,31 +361,31 @@ namespace AbyssGame
                 panelUmberTint, GameUIKit.ColGold);
 
             GameUIKit.GetWeaponSkillNames(cls.id, out string basicWpnName, out string heavyWpnName);
-            const float slotW = 0.103f;
-            const float slotStep = 0.1092f;
-            const float startX = 0.012f;
+            const float slotW = 0.099f;
+            const float slotStep = 0.1072f;
+            const float startX = 0.018f;
             Sprite radialSp = GetWhiteFillSprite();
 
             // Slot 0: [LMB] Weapon Basic Attack
             {
                 float x0 = startX;
                 var wpnBasicBtn = GameUIKit.MakeStyledButton("WpnBasicSlot", skillBox.transform, "", 12, UIButtonStyle.Secondary,
-                    new Vector2(x0, 0.10f), new Vector2(x0 + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(x0, 0.13f), new Vector2(x0 + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                     {
                         var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
                         inp?.TriggerBasicAttackFromUI();
                     });
 
                 GameUIKit.MakeIcon("WpnBasicIcon", wpnBasicBtn.transform, GameUIKit.GetWeaponAttackIcon(cls.id, false),
-                    new Vector2(0.16f, 0.22f), new Vector2(0.84f, 0.80f), Vector2.zero, Vector2.zero,
+                    new Vector2(0.18f, 0.24f), new Vector2(0.82f, 0.78f), Vector2.zero, Vector2.zero,
                     new Color(1f, 1f, 1f, 0.96f));
 
-                GameUIKit.MakeText("Key", wpnBasicBtn.transform, "LMB", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                    Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
-                _basicWpnComboTxt = GameUIKit.MakeText("Combo", wpnBasicBtn.transform, "Đòn 1", 9, FontStyle.Bold, new Color(0.98f, 0.84f, 0.48f), TextAnchor.UpperRight,
-                    Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-5f, -3f));
-                GameUIKit.MakeText("Name", wpnBasicBtn.transform, basicWpnName, 10, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
-                    Vector2.zero, Vector2.one, new Vector2(3f, 3f), new Vector2(-3f, -2f));
+                GameUIKit.MakeText("Key", wpnBasicBtn.transform, "LMB", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                    Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+                _basicWpnComboTxt = GameUIKit.MakeText("Combo", wpnBasicBtn.transform, "Đòn 1", 8, FontStyle.Bold, new Color(0.98f, 0.84f, 0.48f), TextAnchor.UpperRight,
+                    Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
+                GameUIKit.MakeText("Name", wpnBasicBtn.transform, basicWpnName, 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                    Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
 
                 _basicWpnCdOverlay = MakeRadialCooldownOverlay(wpnBasicBtn.transform, radialSp, out _basicWpnCdTxt, 15);
             }
@@ -371,22 +394,22 @@ namespace AbyssGame
             {
                 float x1 = startX + slotStep;
                 var wpnHeavyBtn = GameUIKit.MakeStyledButton("WpnHeavySlot", skillBox.transform, "", 12, UIButtonStyle.Primary,
-                    new Vector2(x1, 0.10f), new Vector2(x1 + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(x1, 0.13f), new Vector2(x1 + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                     {
                         var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
                         inp?.TriggerHeavyAttackFromUI();
                     });
 
                 GameUIKit.MakeIcon("WpnHeavyIcon", wpnHeavyBtn.transform, GameUIKit.GetWeaponAttackIcon(cls.id, true),
-                    new Vector2(0.16f, 0.22f), new Vector2(0.84f, 0.80f), Vector2.zero, Vector2.zero,
+                    new Vector2(0.18f, 0.24f), new Vector2(0.82f, 0.78f), Vector2.zero, Vector2.zero,
                     new Color(1f, 1f, 1f, 0.96f));
 
-                GameUIKit.MakeText("Key", wpnHeavyBtn.transform, "RMB/X", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                    Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
-                GameUIKit.MakeText("Cost", wpnHeavyBtn.transform, "20TL", 9, FontStyle.Bold, new Color(0.55f, 0.94f, 0.64f), TextAnchor.UpperRight,
-                    Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-5f, -3f));
-                GameUIKit.MakeText("Name", wpnHeavyBtn.transform, heavyWpnName, 10, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
-                    Vector2.zero, Vector2.one, new Vector2(3f, 3f), new Vector2(-3f, -2f));
+                GameUIKit.MakeText("Key", wpnHeavyBtn.transform, "RMB/X", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                    Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+                GameUIKit.MakeText("Cost", wpnHeavyBtn.transform, "20TL", 8, FontStyle.Bold, new Color(0.55f, 0.94f, 0.64f), TextAnchor.UpperRight,
+                    Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
+                GameUIKit.MakeText("Name", wpnHeavyBtn.transform, heavyWpnName, 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                    Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
 
                 _heavyOomOverlay = MakeTintOverlay("LowStaOverlay", wpnHeavyBtn.transform, new Color(0.08f, 0.14f, 0.12f, 0.56f));
                 _heavyWpnCdOverlay = MakeRadialCooldownOverlay(wpnHeavyBtn.transform, radialSp, out _heavyWpnCdTxt, 16);
@@ -403,7 +426,7 @@ namespace AbyssGame
 
                 var btn = GameUIKit.MakeStyledButton("SkSlot" + s, skillBox.transform, "", 12,
                     isUlt ? UIButtonStyle.Primary : UIButtonStyle.Secondary,
-                    new Vector2(xMin, 0.10f), new Vector2(xMin + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(xMin, 0.13f), new Vector2(xMin + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                     {
                         var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
                         inp?.TriggerSkillFromUIOrKey(slot);
@@ -420,20 +443,20 @@ namespace AbyssGame
                 _skillReadyGlows[s] = readyImg;
 
                 _skillIcons[s] = GameUIKit.MakeIcon("SkIcon", btn.transform, GameUIKit.GetSkillIcon(sk),
-                    new Vector2(0.16f, 0.24f), new Vector2(0.84f, 0.80f), Vector2.zero, Vector2.zero,
+                    new Vector2(0.18f, 0.25f), new Vector2(0.82f, 0.77f), Vector2.zero, Vector2.zero,
                     new Color(1f, 1f, 1f, 0.96f));
 
-                GameUIKit.MakeText("Key", btn.transform, hotkeys[s], 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                    Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
+                GameUIKit.MakeText("Key", btn.transform, hotkeys[s], 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                    Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
 
-                _skillRankTexts[s] = GameUIKit.MakeText("Rank", btn.transform, "Lv.1", 9, FontStyle.Bold, new Color(0.70f, 0.94f, 0.74f), TextAnchor.UpperRight,
-                    Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-5f, -3f));
+                _skillRankTexts[s] = GameUIKit.MakeText("Rank", btn.transform, "Lv.1", 8, FontStyle.Bold, new Color(0.70f, 0.94f, 0.74f), TextAnchor.UpperRight,
+                    Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
 
-                GameUIKit.MakeText("Name", btn.transform, sk.name, 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerLeft,
-                    Vector2.zero, Vector2.one, new Vector2(5f, 3f), new Vector2(-32f, -2f));
+                GameUIKit.MakeText("Name", btn.transform, sk.name, 8, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerLeft,
+                    Vector2.zero, Vector2.one, new Vector2(8f, 6f), new Vector2(-34f, -5f));
 
-                _skillCostTexts[s] = GameUIKit.MakeText("Cost", btn.transform, $"{sk.mana:0}MP", 9, FontStyle.Bold, new Color(0.54f, 0.84f, 1f), TextAnchor.LowerRight,
-                    Vector2.zero, Vector2.one, new Vector2(4f, 3f), new Vector2(-5f, -2f));
+                _skillCostTexts[s] = GameUIKit.MakeText("Cost", btn.transform, $"{sk.mana:0}MP", 8, FontStyle.Bold, new Color(0.54f, 0.84f, 1f), TextAnchor.LowerRight,
+                    Vector2.zero, Vector2.one, new Vector2(7f, 6f), new Vector2(-8f, -5f));
 
                 // Insufficient Mana Overlay (deep cool-indigo tint)
                 _skillOomOverlays[s] = MakeTintOverlay("OomOverlay", btn.transform, new Color(0.08f, 0.14f, 0.30f, 0.62f));
@@ -445,54 +468,54 @@ namespace AbyssGame
             // Slot 6: [Shift] Jump Skill Slot (leaps over traps with tucked knees)
             float xJump = startX + 6 * slotStep;
             var jumpCard = GameUIKit.MakeStyledButton("JumpSlot", skillBox.transform, "", 11, UIButtonStyle.Secondary,
-                new Vector2(xJump, 0.10f), new Vector2(xJump + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                new Vector2(xJump, 0.13f), new Vector2(xJump + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                 {
                     var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
                     inp?.TriggerJumpFromUI();
                 });
             GameUIKit.MakeIcon("JumpIc", jumpCard.transform, GameUIKit.GetIcon("kind_Dash") ?? GameUIKit.GetIcon("dodge"),
-                new Vector2(0.18f, 0.24f), new Vector2(0.82f, 0.80f), Vector2.zero, Vector2.zero, new Color(0.68f, 0.96f, 0.84f, 0.95f));
-            GameUIKit.MakeText("JumpKey", jumpCard.transform, "Shift", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
-            GameUIKit.MakeText("JumpCost", jumpCard.transform, "8TL", 9, FontStyle.Bold, new Color(0.55f, 0.94f, 0.64f), TextAnchor.UpperRight,
-                Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-5f, -3f));
-            GameUIKit.MakeText("JumpLbl", jumpCard.transform, "Nhảy", 10, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
-                Vector2.zero, Vector2.one, new Vector2(4f, 3f), new Vector2(-4f, -2f));
+                new Vector2(0.18f, 0.25f), new Vector2(0.82f, 0.77f), Vector2.zero, Vector2.zero, new Color(0.68f, 0.96f, 0.84f, 0.95f));
+            GameUIKit.MakeText("JumpKey", jumpCard.transform, "Shift", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+            GameUIKit.MakeText("JumpCost", jumpCard.transform, "8TL", 8, FontStyle.Bold, new Color(0.55f, 0.94f, 0.64f), TextAnchor.UpperRight,
+                Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
+            GameUIKit.MakeText("JumpLbl", jumpCard.transform, "Nhảy", 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
             _jumpOomOverlay = MakeTintOverlay("JumpLowStaOverlay", jumpCard.transform, new Color(0.08f, 0.14f, 0.12f, 0.56f));
             _jumpCdOverlay = MakeRadialCooldownOverlay(jumpCard.transform, radialSp, out _jumpCdTxt, 15);
 
             // Slot 7: [Space] Dodge Slot (clean icon + non-overlapping footer)
             float xDodge = startX + 7 * slotStep;
             var dodgeCard = GameUIKit.MakeStyledButton("DodgeSlot", skillBox.transform, "", 11, UIButtonStyle.Secondary,
-                new Vector2(xDodge, 0.10f), new Vector2(xDodge + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                new Vector2(xDodge, 0.13f), new Vector2(xDodge + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                 {
                     var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
                     inp?.TriggerDodgeFromUI();
                 });
             GameUIKit.MakeIcon("DodgeIc", dodgeCard.transform, GameUIKit.GetIcon("dodge"),
-                new Vector2(0.18f, 0.24f), new Vector2(0.82f, 0.80f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.92f));
-            GameUIKit.MakeText("DodgeKey", dodgeCard.transform, "Space", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
-            GameUIKit.MakeText("DodgeLbl", dodgeCard.transform, "Né Đòn", 10, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
-                Vector2.zero, Vector2.one, new Vector2(4f, 3f), new Vector2(-4f, -2f));
+                new Vector2(0.18f, 0.25f), new Vector2(0.82f, 0.77f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.92f));
+            GameUIKit.MakeText("DodgeKey", dodgeCard.transform, "Space", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+            GameUIKit.MakeText("DodgeLbl", dodgeCard.transform, "Né Đòn", 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
             _dodgeCdOverlay = MakeRadialCooldownOverlay(dodgeCard.transform, radialSp, out _dodgeCdTxt, 16);
 
             // Slot 8: [H] Consumable Health Potion Slot (clear icon + golden count badge + cooldown sweep)
             float xPot = startX + 8 * slotStep;
             var potBtn = GameUIKit.MakeStyledButton("PotionSlot", skillBox.transform, "", 11, UIButtonStyle.Danger,
-                new Vector2(xPot, 0.10f), new Vector2(xPot + slotW, 0.90f), Vector2.zero, Vector2.zero, () =>
+                new Vector2(xPot, 0.13f), new Vector2(xPot + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                 {
                     var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
                     inp?.TryUseHealthPotion();
                 });
             GameUIKit.MakeIcon("PotIc", potBtn.transform, GameUIKit.GetIcon("potion"),
-                new Vector2(0.18f, 0.22f), new Vector2(0.82f, 0.80f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.95f));
-            GameUIKit.MakeText("PotKey", potBtn.transform, "H", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
-            GameUIKit.MakeText("PotLbl", potBtn.transform, "Bình Máu", 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerLeft,
-                Vector2.zero, Vector2.one, new Vector2(4f, 3f), new Vector2(-28f, -2f));
-            _potionCountTxt = GameUIKit.MakeText("PotCount", potBtn.transform, "x5", 11, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperRight,
-                Vector2.zero, Vector2.one, new Vector2(4f, 2f), new Vector2(-5f, -3f));
+                new Vector2(0.18f, 0.24f), new Vector2(0.82f, 0.77f), Vector2.zero, Vector2.zero, new Color(1f, 1f, 1f, 0.95f));
+            GameUIKit.MakeText("PotKey", potBtn.transform, "H", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+            GameUIKit.MakeText("PotLbl", potBtn.transform, "Bình Máu", 8, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
+            _potionCountTxt = GameUIKit.MakeText("PotCount", potBtn.transform, "x5", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperRight,
+                Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
             _potionCdOverlay = MakeRadialCooldownOverlay(potBtn.transform, radialSp, out _potionCdTxt, 16);
 
             GameUIKit.MakeText("ControlHint", root,
@@ -508,7 +531,7 @@ namespace AbyssGame
                     panelUmberTint, GameUIKit.ColGold);
 
                 var lockBtn = GameUIKit.MakeStyledButton("RangedTargetLockBtn", lockBox.transform, "", 11, UIButtonStyle.Secondary,
-                    new Vector2(0.08f, 0.10f), new Vector2(0.92f, 0.90f), Vector2.zero, Vector2.zero, () =>
+                    new Vector2(0.11f, 0.13f), new Vector2(0.89f, 0.87f), Vector2.zero, Vector2.zero, () =>
                     {
                         var heroUnit = DungeonWorldBuilder.Instance?.LocalHero;
                         if (heroUnit != null && !heroUnit.IsDead)
@@ -525,14 +548,14 @@ namespace AbyssGame
                 _bowLockActiveGlow.gameObject.SetActive(false);
 
                 _bowLockIcon = GameUIKit.MakeIcon("LockCrosshairIc", lockBtn.transform, CameraTargetLockSystem.GetReticleIconSprite(),
-                    new Vector2(0.16f, 0.24f), new Vector2(0.84f, 0.84f), Vector2.zero, Vector2.zero,
+                    new Vector2(0.18f, 0.25f), new Vector2(0.82f, 0.80f), Vector2.zero, Vector2.zero,
                     new Color(0.96f, 0.88f, 0.68f, 0.96f));
 
-                GameUIKit.MakeText("LockKey", lockBtn.transform, "Tab", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
-                    Vector2.zero, Vector2.one, new Vector2(5f, 2f), new Vector2(-4f, -3f));
+                GameUIKit.MakeText("LockKey", lockBtn.transform, "Tab", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                    Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
 
                 _bowLockStatusTxt = GameUIKit.MakeText("LockLbl", lockBtn.transform, "Khóa Địch", 9, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
-                    Vector2.zero, Vector2.one, new Vector2(3f, 3f), new Vector2(-3f, -2f));
+                    Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
 
                 // Compact Target Cycle button ([~] Đổi mục tiêu) shown cleanly above Target Lock while active
                 var cycleBtn = GameUIKit.MakeStyledButton("RangedCycleTargetBtn", root, "[~] Đổi Mục Tiêu", 10, UIButtonStyle.Secondary,
@@ -634,20 +657,20 @@ namespace AbyssGame
                 if (pIc != null)
                 {
                     pImg = GameUIKit.MakeIcon("Portrait", row.transform, pIc,
-                        new Vector2(0.02f, 0.10f), new Vector2(0.19f, 0.90f), Vector2.zero, Vector2.zero);
+                        new Vector2(0.045f, 0.17f), new Vector2(0.195f, 0.83f), Vector2.zero, Vector2.zero);
                 }
 
                 var nameLbl = GameUIKit.MakeText("Name", row.transform, "", 11, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                    new Vector2(0.21f, 0.62f), new Vector2(0.74f, 0.95f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.22f, 0.58f), new Vector2(0.72f, 0.86f), Vector2.zero, Vector2.zero);
 
                 var statusLbl = GameUIKit.MakeText("Status", row.transform, "", 10, FontStyle.Bold, new Color(0.72f, 0.92f, 0.72f), TextAnchor.MiddleRight,
-                    new Vector2(0.70f, 0.62f), new Vector2(0.97f, 0.95f), Vector2.zero, Vector2.zero);
+                    new Vector2(0.70f, 0.58f), new Vector2(0.955f, 0.86f), Vector2.zero, Vector2.zero);
 
                 var hpBar = GameUIKit.MakeBar("Hp", row.transform, hpCrimson,
-                    new Vector2(0.21f, 0.34f), new Vector2(0.96f, 0.62f), Vector2.zero, Vector2.zero, 10);
+                    new Vector2(0.22f, 0.35f), new Vector2(0.955f, 0.57f), Vector2.zero, Vector2.zero, 10);
 
                 var mpBar = GameUIKit.MakeBar("Mp", row.transform, mpSapphire,
-                    new Vector2(0.21f, 0.08f), new Vector2(0.96f, 0.30f), Vector2.zero, Vector2.zero, 9);
+                    new Vector2(0.22f, 0.14f), new Vector2(0.955f, 0.32f), Vector2.zero, Vector2.zero, 9);
                 mpBar.label.text = "";
 
                 _partyWidgets.Add(new PartyMemberWidget
@@ -1102,50 +1125,134 @@ namespace AbyssGame
             if (sp != null) _questIconImg.sprite = sp;
         }
 
+        private void BuildAntiqueParchmentBackdrop()
+        {
+            _mapBasePixels = new Color32[MapSize * MapSize];
+
+            // Prefer pre-baked high-craft antique parchment sprite if imported readable at matching size
+            Texture2D parchmentTex = Resources.Load<Texture2D>("UI/Decor/Minimap_Ancient_Parchment");
+            if (parchmentTex != null && parchmentTex.isReadable && parchmentTex.width == MapSize && parchmentTex.height == MapSize)
+            {
+                Color32[] src = parchmentTex.GetPixels32();
+                if (src != null && src.Length == _mapBasePixels.Length)
+                {
+                    System.Array.Copy(src, _mapBasePixels, src.Length);
+                    return;
+                }
+            }
+
+            // Procedural fallback: weathered dark smoked calfskin parchment + subtle compass rose + survey ink grid
+            float half = (MapSize - 1) * 0.5f;
+            for (int y = 0; y < MapSize; y++)
+            {
+                float ny = (y - half) / half;
+                for (int x = 0; x < MapSize; x++)
+                {
+                    float nx = (x - half) / half;
+                    float rad = Mathf.Sqrt(nx * nx + ny * ny);
+                    float ang = Mathf.Atan2(ny, nx);
+
+                    // Layered Perlin parchment mottling + fine calfskin fiber grain
+                    float n1 = Mathf.PerlinNoise(x * 0.025f + 3.1f, y * 0.025f + 7.4f);
+                    float n2 = Mathf.PerlinNoise(x * 0.085f + 19.3f, y * 0.085f + 11.7f);
+                    float n3 = Mathf.PerlinNoise(x * 0.24f + 41.2f, y * 0.24f + 29.8f);
+                    float grain = n1 * 0.54f + n2 * 0.30f + n3 * 0.16f;
+
+                    float vig = Mathf.Clamp01(1f - Mathf.SmoothStep(0.32f, 1.22f, rad));
+                    float r = Mathf.Lerp(26f, 74f, vig) * (0.76f + 0.48f * grain);
+                    float g = Mathf.Lerp(19f, 56f, vig) * (0.76f + 0.48f * grain);
+                    float b = Mathf.Lerp(12f, 36f, vig) * (0.76f + 0.48f * grain);
+
+                    // Faint hand-inked cartographer's square grid every 32px
+                    if ((x % 32 == 0 || y % 32 == 0) && vig > 0.15f)
+                    {
+                        float gw = 0.18f * vig;
+                        r = Mathf.Lerp(r, 18f, gw);
+                        g = Mathf.Lerp(g, 13f, gw);
+                        b = Mathf.Lerp(b, 8f, gw);
+                    }
+
+                    // Faint antique compass rose watermark
+                    float spoke = Mathf.Exp(-Mathf.Pow(Mathf.Abs(Mathf.Sin(ang * 4f)) * rad / 0.012f, 2f)) * (rad > 0.08f && rad < 0.85f ? 0.16f : 0f);
+                    float ring = Mathf.Exp(-Mathf.Pow((rad - 0.80f) / 0.009f, 2f)) * 0.18f;
+                    float comp = Mathf.Clamp01(spoke + ring);
+                    if (comp > 0.01f)
+                    {
+                        r = Mathf.Lerp(r, 148f, comp);
+                        g = Mathf.Lerp(g, 114f, comp);
+                        b = Mathf.Lerp(b, 62f, comp);
+                    }
+
+                    // Double-ruled dark charred parchment rim
+                    int ed = Mathf.Min(Mathf.Min(x, MapSize - 1 - x), Mathf.Min(y, MapSize - 1 - y));
+                    if (ed == 5 || ed == 8)
+                    {
+                        r *= 0.58f; g *= 0.58f; b *= 0.58f;
+                    }
+                    else if (ed < 14)
+                    {
+                        float ef = Mathf.Lerp(0.45f, 1f, ed / 14f);
+                        r *= ef; g *= ef; b *= ef;
+                    }
+
+                    _mapBasePixels[y * MapSize + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0, 255),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0, 255),
+                        255);
+                }
+            }
+        }
+
         private void RenderMinimap(DungeonWorldBuilder dw)
         {
             if (_mapTex == null || dw.LocalHero == null) return;
+            if (_mapBasePixels == null || _mapBasePixels.Length != _mapPixels.Length)
+                BuildAntiqueParchmentBackdrop();
 
-            // Ancient Gothic Obsidian-Umber Radar Background
-            Color32 bg = new Color32(14, 11, 9, 255);
-            for (int i = 0; i < _mapPixels.Length; i++) _mapPixels[i] = bg;
+            // Zero-GC blit of aged smoked-parchment cartographer backdrop
+            System.Array.Copy(_mapBasePixels, _mapPixels, _mapPixels.Length);
 
             Vector3 focus = dw.LocalHero.transform.position;
-            const float worldSpan = 108f;
+            const float worldSpan = 104f;
 
             int WorldToPxX(float wx) => Mathf.RoundToInt(((wx - focus.x) / worldSpan + 0.5f) * (MapSize - 1));
             int WorldToPxY(float wz) => Mathf.RoundToInt(((wz - focus.z) / worldSpan + 0.5f) * (MapSize - 1));
 
-            // 1. Draw Corridors connecting adjacent rooms (both Main North-South and Side East-West!)
-            Color32 corExplored = new Color32(52, 42, 32, 255);
-            Color32 corUnexplored = new Color32(28, 23, 19, 255);
+            // 1. Hand-Inked Stone Corridors connecting adjacent chambers
+            Color32 corExplored   = new Color32(104, 82, 54, 155);
+            Color32 corUnexplored = new Color32(42, 32, 22, 115);
+            Color32 wallInkDark   = new Color32(18, 12, 8, 245);
+            Color32 wallBronze    = new Color32(158, 122, 68, 225);
+            Color32 wallGoldHi    = new Color32(226, 186, 102, 245);
+            Color32 wallGhostInk  = new Color32(102, 80, 48, 175);
+
             for (int i = 0; i < dw.Rooms.Count; i++)
             {
                 var r = dw.Rooms[i];
                 if (r.exitGate != null)
                 {
                     Vector3 gp = r.exitGate.transform.position;
-                    DrawRectPx(WorldToPxX(gp.x - 3f), WorldToPxY(gp.z), WorldToPxX(gp.x + 3f), WorldToPxY(gp.z + 8f),
-                        r.discovered ? corExplored : corUnexplored, new Color32(95, 74, 42, 255));
+                    DrawParchmentRoom(WorldToPxX(gp.x - 3.2f), WorldToPxY(gp.z), WorldToPxX(gp.x + 3.2f), WorldToPxY(gp.z + 8.4f),
+                        r.discovered ? corExplored : corUnexplored, wallInkDark, r.discovered ? wallBronze : wallGhostInk,
+                        dashedBorder: !r.discovered, addPillars: false, addFlagstones: false);
                 }
                 if (r.sideGate != null)
                 {
                     Vector3 sp = r.sideGate.transform.position;
-                    DrawRectPx(WorldToPxX(sp.x), WorldToPxY(sp.z - 3f), WorldToPxX(sp.x + 8f), WorldToPxY(sp.z + 3f),
-                        r.discovered ? corExplored : corUnexplored, new Color32(115, 92, 52, 255));
+                    DrawParchmentRoom(WorldToPxX(sp.x), WorldToPxY(sp.z - 3.2f), WorldToPxX(sp.x + 8.4f), WorldToPxY(sp.z + 3.2f),
+                        r.discovered ? corExplored : corUnexplored, wallInkDark, r.discovered ? wallBronze : wallGhostInk,
+                        dashedBorder: !r.discovered, addPillars: false, addFlagstones: false);
                 }
             }
 
-            // 2. Draw Rooms with Explored vs Unexplored Fog-of-War & Active Highlight
-            Color32 unexploredFill = new Color32(24, 20, 18, 255);
-            Color32 unexploredEdge = new Color32(72, 58, 38, 255);
-            Color32 exploredFill   = new Color32(58, 45, 33, 255);
-            Color32 clearedFill    = new Color32(42, 60, 42, 255);
-            Color32 activeFill     = new Color32(74, 58, 38, 255);
-            Color32 treasureFill   = new Color32(76, 62, 28, 255);
-            Color32 bossFill       = new Color32(68, 26, 32, 255);
-            Color32 goldEdge       = new Color32(204, 162, 82, 255);
-            Color32 bronzeEdge     = new Color32(138, 102, 52, 255);
+            // 2. Architectural Hand-Inked Medieval Chambers (translucent wash so parchment grain stays visible!)
+            Color32 unexploredFill = new Color32(26, 20, 14, 130);
+            Color32 exploredFill   = new Color32(118, 92, 58, 150);
+            Color32 clearedFill    = new Color32(76, 98, 64, 145);
+            Color32 activeFill     = new Color32(146, 114, 68, 168);
+            Color32 treasureFill   = new Color32(154, 122, 46, 165);
+            Color32 bossFill       = new Color32(126, 42, 40, 168);
 
             for (int i = 0; i < dw.Rooms.Count; i++)
             {
@@ -1164,45 +1271,74 @@ namespace AbyssGame
                     : (r.type == RoomType.Treasure ? treasureFill
                     : (r.cleared ? clearedFill : exploredFill))));
 
-                Color32 edge = !explored ? unexploredEdge : (isCurrent ? goldEdge : bronzeEdge);
-                DrawRectPx(x0, y0, x1, y1, fill, edge, dashedBorder: !explored);
+                Color32 innerTrim = !explored ? wallGhostInk : (isCurrent ? wallGoldHi : wallBronze);
+                DrawParchmentRoom(x0, y0, x1, y1, fill, wallInkDark, innerTrim,
+                    dashedBorder: !explored, addPillars: explored, addFlagstones: explored);
 
-                // Room Landmark Markers (Boss, Treasure, Puzzle Objective)
+                // Hand-inked Room Landmark Sigils (Boss Skull-Diamond, Treasure Coffer)
                 int cx = WorldToPxX(r.center.x);
                 int cy = WorldToPxY(r.center.z);
                 if (r.type == RoomType.Boss)
-                    StampDiamond(cx, cy, 4, new Color32(235, 72, 92, 255));
+                {
+                    StampOutlinedDiamond(cx, cy, 6, new Color32(226, 68, 64, 255), wallInkDark);
+                    StampOutlinedDiamond(cx, cy, 2, new Color32(250, 214, 122, 255), wallInkDark);
+                }
                 else if (r.type == RoomType.Treasure && !r.cleared)
-                    StampDiamond(cx, cy, 3, new Color32(250, 210, 82, 255));
-                else if (!r.cleared && isCurrent)
-                    StampRing(cx, cy, 5, new Color32(246, 214, 118, 255));
+                {
+                    StampOutlinedDiamond(cx, cy, 5, new Color32(246, 206, 86, 255), wallInkDark);
+                }
 
-                // Draw Doors / Gates (Red = Locked, Gold = Open)
+                // Draw Portcullis / Iron Gates (Crimson Iron Bars = Locked, Antique Gold Arch = Open)
                 DrawGateMarker(r.entryGate, WorldToPxX, WorldToPxY, horizontal: true);
                 DrawGateMarker(r.exitGate, WorldToPxX, WorldToPxY, horizontal: true);
                 DrawGateMarker(r.sideGate, WorldToPxX, WorldToPxY, horizontal: false);
             }
 
-            // 3. Draw Units (Allies, Monsters, Boss, and Directional Player Arrow)
+            // 3. Draw Units (Outlined Ally Diamonds, Crimson Monster Pips, Rotating Carved Golden Player Arrowhead)
+            ActorUnit localPlayer = null;
             foreach (var u in ActorUnit.AllUnits)
             {
                 if (u == null || u.IsDead) continue;
+                if (u.IsLocalPlayer) { localPlayer = u; continue; }
                 int px = WorldToPxX(u.transform.position.x);
                 int py = WorldToPxY(u.transform.position.z);
-                if (u.IsLocalPlayer)
+                if (u.Team == Team.Hero)
                 {
-                    StampPlayerArrow(px, py, u.transform.forward, new Color32(255, 226, 112, 255));
+                    StampOutlinedDiamond(px, py, 3, new Color32(112, 214, 134, 255), wallInkDark);
                 }
                 else
                 {
-                    Color32 dc = (u.Team == Team.Hero) ? new Color32(92, 218, 128, 255)
-                               : (u.IsBoss ? new Color32(255, 96, 56, 255) : new Color32(228, 60, 54, 255));
-                    StampDot(px, py, u.IsBoss ? 4 : 2, dc);
+                    int rad = u.IsBoss ? 5 : 3;
+                    Color32 foeCol = u.IsBoss ? new Color32(248, 86, 56, 255) : new Color32(216, 58, 52, 255);
+                    StampOutlinedDiamond(px, py, rad, foeCol, wallInkDark);
                 }
+            }
+
+            // Draw Local Player last on top so compass chevron is never obscured by allies!
+            if (localPlayer != null)
+            {
+                int px = WorldToPxX(localPlayer.transform.position.x);
+                int py = WorldToPxY(localPlayer.transform.position.z);
+                StampPlayerArrow(px, py, localPlayer.transform.forward, new Color32(252, 222, 118, 255));
             }
 
             _mapTex.SetPixels32(_mapPixels);
             _mapTex.Apply(false);
+        }
+
+        private void BlendPx(int x, int y, Color32 src)
+        {
+            if (x < 0 || y < 0 || x >= MapSize || y >= MapSize) return;
+            int idx = y * MapSize + x;
+            if (src.a >= 250) { _mapPixels[idx] = src; return; }
+            Color32 dst = _mapPixels[idx];
+            int a = src.a;
+            int inv = 255 - a;
+            _mapPixels[idx] = new Color32(
+                (byte)((src.r * a + dst.r * inv) >> 8),
+                (byte)((src.g * a + dst.g * inv) >> 8),
+                (byte)((src.b * a + dst.b * inv) >> 8),
+                255);
         }
 
         private void DrawGateMarker(DungeonGate gate, System.Func<float, int> toX, System.Func<float, int> toY, bool horizontal)
@@ -1210,12 +1346,52 @@ namespace AbyssGame
             if (gate == null) return;
             int gx = toX(gate.transform.position.x);
             int gy = toY(gate.transform.position.z);
-            Color32 col = gate.IsOpen ? new Color32(218, 178, 86, 255) : new Color32(235, 58, 52, 255);
-            if (horizontal) DrawRectPx(gx - 4, gy - 1, gx + 4, gy + 1, col, col);
-            else DrawRectPx(gx - 1, gy - 4, gx + 1, gy + 4, col, col);
+            Color32 darkInk = new Color32(18, 12, 8, 255);
+            if (gate.IsOpen)
+            {
+                // Open antique golden archway jambs
+                Color32 jamb = new Color32(222, 184, 96, 255);
+                if (horizontal)
+                {
+                    StampOutlinedDiamond(gx - 5, gy, 2, jamb, darkInk);
+                    StampOutlinedDiamond(gx + 5, gy, 2, jamb, darkInk);
+                }
+                else
+                {
+                    StampOutlinedDiamond(gx, gy - 5, 2, jamb, darkInk);
+                    StampOutlinedDiamond(gx, gy + 5, 2, jamb, darkInk);
+                }
+            }
+            else
+            {
+                // Locked crimson-iron portcullis bar with dark ink casing
+                Color32 lockedCol = new Color32(226, 62, 52, 255);
+                if (horizontal)
+                {
+                    DrawRectSolid(gx - 6, gy - 2, gx + 6, gy + 2, darkInk);
+                    DrawRectSolid(gx - 5, gy - 1, gx + 5, gy + 1, lockedCol);
+                }
+                else
+                {
+                    DrawRectSolid(gx - 2, gy - 6, gx + 2, gy + 6, darkInk);
+                    DrawRectSolid(gx - 1, gy - 5, gx + 1, gy + 5, lockedCol);
+                }
+            }
         }
 
-        private void DrawRectPx(int x0, int y0, int x1, int y1, Color32 fill, Color32 border, bool dashedBorder = false)
+        private void DrawRectSolid(int x0, int y0, int x1, int y1, Color32 col)
+        {
+            int cx0 = Mathf.Clamp(x0, 0, MapSize - 1);
+            int cx1 = Mathf.Clamp(x1, 0, MapSize - 1);
+            int cy0 = Mathf.Clamp(y0, 0, MapSize - 1);
+            int cy1 = Mathf.Clamp(y1, 0, MapSize - 1);
+            for (int y = cy0; y <= cy1; y++)
+                for (int x = cx0; x <= cx1; x++)
+                    _mapPixels[y * MapSize + x] = col;
+        }
+
+        private void DrawParchmentRoom(int x0, int y0, int x1, int y1, Color32 fillWash, Color32 outerInk, Color32 innerTrim,
+            bool dashedBorder = false, bool addPillars = false, bool addFlagstones = false)
         {
             if (x1 < 0 || y1 < 0 || x0 >= MapSize || y0 >= MapSize) return;
             int cx0 = Mathf.Clamp(x0, 0, MapSize - 1);
@@ -1223,84 +1399,107 @@ namespace AbyssGame
             int cy0 = Mathf.Clamp(y0, 0, MapSize - 1);
             int cy1 = Mathf.Clamp(y1, 0, MapSize - 1);
 
+            Color32 stoneLine = new Color32(28, 20, 14, 58);
+
             for (int y = cy0; y <= cy1; y++)
             {
                 for (int x = cx0; x <= cx1; x++)
                 {
-                    bool isEdge = (x == x0 || x == x1 || y == y0 || y == y1);
-                    if (isEdge)
+                    int dx = Mathf.Min(x - x0, x1 - x);
+                    int dy = Mathf.Min(y - y0, y1 - y);
+                    int dEdge = Mathf.Min(dx, dy);
+
+                    if (dEdge == 0 || dEdge == 1)
                     {
-                        if (!dashedBorder || ((x + y) & 2) == 0)
-                            _mapPixels[y * MapSize + x] = border;
+                        if (!dashedBorder || (((x + y) >> 2) & 1) == 0)
+                            BlendPx(x, y, dEdge == 0 ? outerInk : innerTrim);
                     }
                     else
                     {
-                        _mapPixels[y * MapSize + x] = fill;
+                        BlendPx(x, y, fillWash);
+                        // Subtle hand-inked masonry flagstone drafting lines inside explored chambers
+                        if (addFlagstones && dEdge > 3 && (((x - x0) % 11 == 0) || ((y - y0) % 11 == 0)))
+                            BlendPx(x, y, stoneLine);
                     }
+                }
+            }
+
+            // Carved Gothic stone corner pillars at all 4 chamber corners
+            if (addPillars && (x1 - x0) >= 12 && (y1 - y0) >= 12)
+            {
+                Color32 pillarFill = innerTrim;
+                StampCornerPillar(x0 + 1, y0 + 1, pillarFill, outerInk);
+                StampCornerPillar(x1 - 1, y0 + 1, pillarFill, outerInk);
+                StampCornerPillar(x0 + 1, y1 - 1, pillarFill, outerInk);
+                StampCornerPillar(x1 - 1, y1 - 1, pillarFill, outerInk);
+            }
+        }
+
+        private void StampCornerPillar(int cx, int cy, Color32 fill, Color32 ink)
+        {
+            for (int dy = -2; dy <= 2; dy++)
+            {
+                for (int dx = -2; dx <= 2; dx++)
+                {
+                    bool edge = Mathf.Abs(dx) == 2 || Mathf.Abs(dy) == 2;
+                    BlendPx(cx + dx, cy + dy, edge ? ink : fill);
                 }
             }
         }
 
-        private void StampDiamond(int cx, int cy, int r, Color32 col)
+        private void StampOutlinedDiamond(int cx, int cy, int r, Color32 fill, Color32 outline)
         {
-            for (int dy = -r; dy <= r; dy++)
+            int ro = r + 1;
+            for (int dy = -ro; dy <= ro; dy++)
             {
                 int y = cy + dy;
                 if (y < 0 || y >= MapSize) continue;
-                int span = r - Mathf.Abs(dy);
+                int span = ro - Mathf.Abs(dy);
                 for (int dx = -span; dx <= span; dx++)
                 {
                     int x = cx + dx;
-                    if (x >= 0 && x < MapSize) _mapPixels[y * MapSize + x] = col;
-                }
-            }
-        }
-
-        private void StampRing(int cx, int cy, int r, Color32 col)
-        {
-            int r2Min = (r - 1) * (r - 1);
-            int r2Max = r * r;
-            for (int dy = -r; dy <= r; dy++)
-            {
-                int y = cy + dy;
-                if (y < 0 || y >= MapSize) continue;
-                for (int dx = -r; dx <= r; dx++)
-                {
-                    int d2 = dx * dx + dy * dy;
-                    if (d2 >= r2Min && d2 <= r2Max)
-                    {
-                        int x = cx + dx;
-                        if (x >= 0 && x < MapSize) _mapPixels[y * MapSize + x] = col;
-                    }
+                    if (x < 0 || x >= MapSize) continue;
+                    int manhattan = Mathf.Abs(dx) + Mathf.Abs(dy);
+                    _mapPixels[y * MapSize + x] = (manhattan > r) ? outline : fill;
                 }
             }
         }
 
         private void StampPlayerArrow(int cx, int cy, Vector3 fwd, Color32 col)
         {
-            StampDot(cx, cy, 3, col);
+            // Rotating carved golden Gothic compass chevron with dark obsidian ink outline
             Vector2 dir = new Vector2(fwd.x, fwd.z);
             if (dir.sqrMagnitude < 0.01f) dir = Vector2.up;
             dir.Normalize();
-            for (int s = 3; s <= 6; s++)
-            {
-                int tx = cx + Mathf.RoundToInt(dir.x * s);
-                int ty = cy + Mathf.RoundToInt(dir.y * s);
-                StampDot(tx, ty, s >= 5 ? 1 : 2, new Color32(255, 248, 200, 255));
-            }
-        }
+            Vector2 right = new Vector2(dir.y, -dir.x);
 
-        private void StampDot(int cx, int cy, int r, Color32 col)
-        {
-            for (int dy = -r; dy <= r; dy++)
+            Color32 ink = new Color32(18, 12, 8, 255);
+            Color32 tipHi = new Color32(255, 246, 204, 255);
+
+            // Rasterize sleek arrowhead chevron (tip at +7, side wings at -4.5 +/- 4.8, inner notch at -1.8)
+            for (int dy = -8; dy <= 8; dy++)
             {
-                int y = cy + dy;
-                if (y < 0 || y >= MapSize) continue;
-                for (int dx = -r; dx <= r; dx++)
+                int py = cy + dy;
+                if (py < 0 || py >= MapSize) continue;
+                for (int dx = -8; dx <= 8; dx++)
                 {
-                    int x = cx + dx;
-                    if (x < 0 || x >= MapSize) continue;
-                    _mapPixels[y * MapSize + x] = col;
+                    int px = cx + dx;
+                    if (px < 0 || px >= MapSize) continue;
+                    float f = dx * dir.x + dy * dir.y;
+                    float s = Mathf.Abs(dx * right.x + dy * right.y);
+
+                    // Outer dark ink silhouette
+                    float maxHalfWOut = (7.8f - f) * 0.44f;
+                    bool inOutline = f <= 7.8f && f >= -5.2f && s <= maxHalfWOut && (f >= -2.4f + s * 0.52f);
+                    if (!inOutline) continue;
+
+                    // Inner burnished antique-gold arrowhead fill
+                    float maxHalfWIn = (6.3f - f) * 0.40f;
+                    bool inFill = f <= 6.3f && f >= -4.0f && s <= maxHalfWIn && (f >= -1.4f + s * 0.56f);
+                    if (inFill)
+                        _mapPixels[py * MapSize + px] = (f > 2.2f && s < 1.2f) ? tipHi : col;
+                    else
+                        _mapPixels[py * MapSize + px] = ink;
                 }
             }
         }
@@ -1383,30 +1582,30 @@ namespace AbyssGame
             var expBadge = GameUIKit.MakeStyledPanel("ExpReward", panel.transform, UIPanelStyle.Notification,
                 new Vector2(0.03f, 0.74f), new Vector2(0.33f, 0.84f), Vector2.zero, Vector2.zero);
             GameUIKit.MakeIcon("Ic", expBadge.transform, GameUIKit.GetIcon("exp"),
-                new Vector2(0.04f, 0.14f), new Vector2(0.22f, 0.86f), Vector2.zero, Vector2.zero);
+                new Vector2(0.05f, 0.18f), new Vector2(0.22f, 0.82f), Vector2.zero, Vector2.zero);
             GameUIKit.MakeText("Txt", expBadge.transform,
                 $"KINH NGHIỆM ĐẠT ĐƯỢC\n<color=#F8DC85>+{rep.expGained} EXP</color> (Lv.{rep.startLevel} → Lv.{rep.endLevel})",
-                13, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
-                new Vector2(0.25f, 0.08f), new Vector2(0.96f, 0.92f), Vector2.zero, Vector2.zero);
+                12, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                new Vector2(0.25f, 0.15f), new Vector2(0.94f, 0.85f), Vector2.zero, Vector2.zero);
 
             var goldBadge = GameUIKit.MakeStyledPanel("GoldReward", panel.transform, UIPanelStyle.Notification,
                 new Vector2(0.35f, 0.74f), new Vector2(0.65f, 0.84f), Vector2.zero, Vector2.zero);
             GameUIKit.MakeIcon("Ic", goldBadge.transform, GameUIKit.GetIcon("gold"),
-                new Vector2(0.04f, 0.14f), new Vector2(0.22f, 0.86f), Vector2.zero, Vector2.zero);
+                new Vector2(0.05f, 0.18f), new Vector2(0.22f, 0.82f), Vector2.zero, Vector2.zero);
             GameUIKit.MakeText("Txt", goldBadge.transform,
                 $"VÀNG CHIẾN LỢI PHẨM\n<color=#F8DC85>+{rep.goldGained} Gold</color> (Tổng: {GameSession.I.Profile.gold} G)",
-                13, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
-                new Vector2(0.25f, 0.08f), new Vector2(0.96f, 0.92f), Vector2.zero, Vector2.zero);
+                12, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                new Vector2(0.25f, 0.15f), new Vector2(0.94f, 0.85f), Vector2.zero, Vector2.zero);
 
             var bossBadge = GameUIKit.MakeStyledPanel("BossReward", panel.transform, UIPanelStyle.Notification,
                 new Vector2(0.67f, 0.74f), new Vector2(0.97f, 0.84f), Vector2.zero, Vector2.zero);
             GameUIKit.MakeIcon("Ic", bossBadge.transform, GameUIKit.GetIcon("skull_boss"),
-                new Vector2(0.04f, 0.14f), new Vector2(0.22f, 0.86f), Vector2.zero, Vector2.zero);
-            string bossStatus = rep.victory ? "<color=#68E878>ĐÃ TIÊU DIỆT CHúa TỂ</color>" : "<color=#F06868>CHƯA HẠ GỤC BOSS</color>";
+                new Vector2(0.05f, 0.18f), new Vector2(0.22f, 0.82f), Vector2.zero, Vector2.zero);
+            string bossStatus = rep.victory ? "<color=#68E878>ĐÃ TIÊU DIỆT CHÚA TỂ</color>" : "<color=#F06868>CHƯA HẠ GỤC BOSS</color>";
             GameUIKit.MakeText("Txt", bossBadge.transform,
                 $"CHÚA TỂ HẦM NGỤC (BOSS)\n{bossStatus}",
-                13, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
-                new Vector2(0.25f, 0.08f), new Vector2(0.96f, 0.92f), Vector2.zero, Vector2.zero);
+                12, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                new Vector2(0.25f, 0.15f), new Vector2(0.94f, 0.85f), Vector2.zero, Vector2.zero);
 
             int mins = Mathf.FloorToInt(rep.elapsedTime / 60f);
             int secs = Mathf.FloorToInt(rep.elapsedTime % 60f);
@@ -1433,12 +1632,12 @@ namespace AbyssGame
                 new Vector2(0.51f, 0.17f), new Vector2(0.97f, 0.72f), Vector2.zero, Vector2.zero);
 
             GameUIKit.MakeIcon("LootIc", right.transform, GameUIKit.GetIcon("bag"),
-                new Vector2(0.03f, 0.86f), new Vector2(0.11f, 0.97f), Vector2.zero, Vector2.zero);
+                new Vector2(0.04f, 0.84f), new Vector2(0.11f, 0.94f), Vector2.zero, Vector2.zero);
 
             GameUIKit.MakeText("LootTitle", right.transform,
                 $"DI VẬT & TRANG BỊ THU ĐƯỢC ({rep.lootedItems.Count}):",
-                16, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0.12f, 0.85f), new Vector2(0.96f, 0.98f), Vector2.zero, Vector2.zero);
+                15, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0.13f, 0.83f), new Vector2(0.95f, 0.95f), Vector2.zero, Vector2.zero);
 
             if (rep.lootedItems.Count == 0)
             {

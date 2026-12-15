@@ -107,7 +107,8 @@ namespace AbyssalDungeon.VFX
             "ThrustSonicCollar",
             "ImpactShockRing",
             "ExplosionShockCone",
-            "ImpactShockCone"
+            "ImpactShockCone",
+            "AsnHoodedPhantom3D"
         };
 
         private static bool UsesSuppressedWebTexture(ParticleSystem ps)

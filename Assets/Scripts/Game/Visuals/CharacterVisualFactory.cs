@@ -1049,52 +1049,121 @@ namespace AbyssGame
 
     public class FloatingCombatText : MonoBehaviour
     {
+        private static int _fountainCycle;
+        private static Font _cachedCombatFont;
+
         private TextMesh _tm;
+        private TextMesh _shadowTm;
+        private MeshRenderer _tmRend;
+        private MeshRenderer _shadowRend;
         private Color _col;
         private float _t;
-        private float _baseScale = 1f;
+        private float _dur;
         private bool _emphatic;
         private Vector3 _vel;
+
+        private static Font GetCombatFont()
+        {
+            if (_cachedCombatFont != null) return _cachedCombatFont;
+            _cachedCombatFont = Resources.Load<Font>("UI/Fonts/AncientDisplay")
+                                ?? Resources.Load<Font>("UI/Fonts/GothicTitle")
+                                ?? GameUIKit.TitleFont;
+            return _cachedCombatFont;
+        }
 
         public void Init(string txt, Color col, float scale)
         {
             _col = col;
             _t = 0f;
-            float clampedScale = Mathf.Clamp(scale, 0.55f, 1.05f);
-            _baseScale = clampedScale;
-            _emphatic = scale >= 1.05f || (txt != null && txt.IndexOf('!') >= 0);
-            _vel = new Vector3(UnityEngine.Random.Range(-0.95f, 0.95f), _emphatic ? 2.15f : 1.65f, UnityEngine.Random.Range(-0.45f, 0.45f));
+            float clampedScale = Mathf.Clamp(scale, 0.56f, 1.18f);
+            _emphatic = clampedScale >= 0.94f || (txt != null && txt.IndexOf('!') >= 0);
+            _dur = _emphatic ? 0.92f : 0.76f;
 
-            if (_tm == null) _tm = gameObject.AddComponent<TextMesh>();
+            // Smart alternating fan-out so rapid multi-hit combos read cleanly without stacking on top of each other
+            int slot = (_fountainCycle++) % 6;
+            float fanSign = (slot % 2 == 0) ? 1f : -1f;
+            float fanMag = 0.42f + (slot / 2) * 0.34f;
+            Vector3 right = Camera.main != null ? Camera.main.transform.right : Vector3.right;
+            right.y = 0f;
+            if (right.sqrMagnitude < 0.001f) right = Vector3.right;
+            right.Normalize();
+
+            transform.position += right * (fanSign * (0.14f + (slot / 2) * 0.14f)) + Vector3.up * ((slot % 3) * 0.10f);
+            _vel = right * (fanSign * fanMag) + Vector3.up * (_emphatic ? 2.35f : 1.75f);
+
+            Font combatFont = GetCombatFont();
+            int fSize = _emphatic ? 42 : 34;
+            float cSize = 0.044f * clampedScale;
+
+            if (_tm == null)
+            {
+                _tm = gameObject.AddComponent<TextMesh>();
+                _tmRend = GetComponent<MeshRenderer>();
+            }
+            if (combatFont != null && _tm.font != combatFont)
+            {
+                _tm.font = combatFont;
+                if (_tmRend != null && combatFont.material != null)
+                    _tmRend.sharedMaterial = combatFont.material;
+            }
             _tm.text = txt;
-            _tm.fontSize = _emphatic ? 38 : 32;
-            _tm.characterSize = 0.042f * clampedScale;
+            _tm.fontSize = fSize;
+            _tm.characterSize = cSize;
             _tm.anchor = TextAnchor.MiddleCenter;
             _tm.alignment = TextAlignment.Center;
             _tm.fontStyle = FontStyle.Bold;
             _tm.color = col;
+            if (_tmRend != null) _tmRend.sortingOrder = _emphatic ? 28 : 24;
 
-            // Crisp compact pop-in (never dominates the combat viewport)
-            transform.localScale = Vector3.one * (_emphatic ? 1.18f : 1.08f);
+            // Pooled dark obsidian drop-shadow behind number for crisp contrast against bright sparks & dark bricks
+            if (_shadowTm == null)
+            {
+                var shGo = new GameObject("DropShadow");
+                shGo.transform.SetParent(transform, false);
+                shGo.transform.localPosition = new Vector3(0.022f, -0.024f, 0.015f);
+                _shadowTm = shGo.AddComponent<TextMesh>();
+                _shadowRend = shGo.GetComponent<MeshRenderer>();
+            }
+            if (combatFont != null && _shadowTm.font != combatFont)
+            {
+                _shadowTm.font = combatFont;
+                if (_shadowRend != null && combatFont.material != null)
+                    _shadowRend.sharedMaterial = combatFont.material;
+            }
+            _shadowTm.text = txt;
+            _shadowTm.fontSize = fSize;
+            _shadowTm.characterSize = cSize;
+            _shadowTm.anchor = TextAnchor.MiddleCenter;
+            _shadowTm.alignment = TextAlignment.Center;
+            _shadowTm.fontStyle = FontStyle.Bold;
+            _shadowTm.color = new Color(0.03f, 0.02f, 0.01f, 0.92f);
+            if (_shadowRend != null) _shadowRend.sortingOrder = _emphatic ? 27 : 23;
+
+            transform.localScale = Vector3.one * (_emphatic ? 1.28f : 1.12f);
         }
 
         private void LateUpdate()
         {
             float dt = Time.unscaledDeltaTime > 0.0001f ? Mathf.Min(0.05f, Time.unscaledDeltaTime) : 0.016f;
             _t += dt;
-            _vel.y -= 3.2f * dt;
-            _vel.x *= Mathf.Exp(-3.5f * dt);
+            _vel.y -= 3.65f * dt;
+            _vel.x *= Mathf.Exp(-3.2f * dt);
+            _vel.z *= Mathf.Exp(-3.2f * dt);
             transform.position += _vel * dt;
 
-            float settle = _t < 0.12f
-                ? Mathf.Lerp(_emphatic ? 1.18f : 1.08f, 0.95f, _t / 0.12f)
-                : 0.95f;
+            float settle = _t < 0.13f
+                ? Mathf.Lerp(_emphatic ? 1.28f : 1.12f, _emphatic ? 1.00f : 0.94f, 1f - Mathf.Pow(1f - _t / 0.13f, 3f))
+                : (_emphatic ? 1.00f : 0.94f);
             transform.localScale = Vector3.one * settle;
 
             Camera cam = Camera.main;
             if (cam != null) transform.rotation = cam.transform.rotation;
-            if (_tm != null) _tm.color = new Color(_col.r, _col.g, _col.b, Mathf.Clamp01(1.30f - _t * 1.68f));
-            if (_t >= 0.78f) GameObjectPool.ReleaseFloatingText(this);
+
+            float u = Mathf.Clamp01(_t / _dur);
+            float alpha = u < 0.62f ? 1f : Mathf.Clamp01(1f - (u - 0.62f) / 0.38f);
+            if (_tm != null) _tm.color = new Color(_col.r, _col.g, _col.b, alpha);
+            if (_shadowTm != null) _shadowTm.color = new Color(0.03f, 0.02f, 0.01f, alpha * 0.90f);
+            if (_t >= _dur) GameObjectPool.ReleaseFloatingText(this);
         }
     }
 

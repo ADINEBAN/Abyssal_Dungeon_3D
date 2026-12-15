@@ -188,40 +188,20 @@ namespace AbyssGame
             }
         }
 
-        public void SpawnDodgeGhost()
+        public void SpawnDodgeGhost(float opacity = 0.92f)
         {
-            Color col = _unit != null && _unit.HeroClass != null
-                ? _unit.HeroClass.color
-                : new Color(0.62f, 0.64f, 0.72f);
+            Transform targetRoot = (_unit != null && _unit.MainVisual != null)
+                ? _unit.MainVisual.transform
+                : transform;
+            Color? classTint = _unit != null && _unit.HeroClass != null
+                ? (Color?)_unit.HeroClass.color
+                : null;
 
-            // Subtle smoky class-accent mist tint (never saturated neon!)
-            Color smokeMistTint = Color.Lerp(new Color(0.45f, 0.44f, 0.50f, 1f), col, 0.48f);
-            smokeMistTint.a = 0.42f;
-
-            var mgr = AbyssalDungeon.VFX.VFXManager.EnsureInstance();
-            if (mgr != null)
-            {
-                mgr.SpawnVFX(
-                    AbyssalDungeon.VFX.VFXType.DodgeTrail,
-                    transform.position + Vector3.up * 0.68f,
-                    transform.rotation,
-                    0.82f,
-                    smokeMistTint,
-                    null,
-                    0.96f);
-
-                if (_unit != null && _unit.HeroClass != null && _unit.HeroClass.id == 3)
-                {
-                    mgr.SpawnVFX(
-                        AbyssalDungeon.VFX.VFXType.Wpn_Asn_DashAfterimage,
-                        transform.position,
-                        transform.rotation,
-                        0.38f,
-                        null,
-                        null,
-                        0.92f);
-                }
-            }
+            GlassAfterimagePool.SpawnCharacterGlassAfterimage(
+                targetRoot,
+                classTint,
+                duration: 0.46f,
+                baseOpacity: opacity);
         }
 
         private void LateUpdate()

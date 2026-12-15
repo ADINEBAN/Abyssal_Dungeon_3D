@@ -82,46 +82,46 @@ namespace AbyssGame
             _surgeEdgeOverlay.color = new Color(1f, 0.85f, 0.35f, 0f);
             _surgeEdgeOverlay.raycastTarget = false;
 
-            // 3. Right-Side Stylish Combo Counter Card (Ancient Gothic Ornate Plaque)
+            // 3. Right-Side Stylish Combo Counter Card (aligned cleanly below HUD_RightMenuPanel)
             var comboImg = GameUIKit.MakeStyledPanel(
                 "ComboCounterCard", root, UIPanelStyle.Ornate,
-                new Vector2(1f, 0.56f), new Vector2(1f, 0.56f),
-                new Vector2(-256f, -46f), new Vector2(-18f, 46f));
+                new Vector2(1f, 0.51f), new Vector2(1f, 0.51f),
+                new Vector2(-266f, -48f), new Vector2(-18f, 48f));
             comboImg.raycastTarget = false;
             _comboPanel = comboImg.gameObject;
 
             _comboCountTxt = GameUIKit.MakeText(
-                "ComboNum", comboImg.transform, "12 HITS", 24, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0.44f), new Vector2(1f, 0.96f), new Vector2(16f, 0f), new Vector2(-12f, 0f));
+                "ComboNum", comboImg.transform, "12 HITS", 22, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.48f), new Vector2(1f, 0.85f), new Vector2(18f, 0f), new Vector2(-16f, 0f));
             _comboCountTxt.raycastTarget = false;
 
             _comboRankTxt = GameUIKit.MakeText(
                 "ComboRank", comboImg.transform, "B • ĐIÊU LUYỆN", 12, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
-                new Vector2(0f, 0.18f), new Vector2(1f, 0.48f), new Vector2(16f, 0f), new Vector2(-12f, 0f));
+                new Vector2(0f, 0.24f), new Vector2(1f, 0.48f), new Vector2(18f, 0f), new Vector2(-16f, 0f));
             _comboRankTxt.raycastTarget = false;
 
             var timerBar = GameUIKit.MakeBar(
                 "ComboDecayBar", comboImg.transform, GameUIKit.ColGold,
-                new Vector2(0.06f, 0.07f), new Vector2(0.94f, 0.16f), Vector2.zero, Vector2.zero);
+                new Vector2(0.07f, 0.12f), new Vector2(0.93f, 0.22f), Vector2.zero, Vector2.zero);
             _comboTimerFill = timerBar.fill;
             _comboPanel.SetActive(false);
 
             // 4. Engaged / Locked Target Poise (Stagger / Guard) Indicator
             var poiseImg = GameUIKit.MakeStyledPanel(
                 "TargetPoiseCard", root, UIPanelStyle.Notification,
-                new Vector2(0.5f, 0.79f), new Vector2(0.5f, 0.79f),
-                new Vector2(-190f, -22f), new Vector2(190f, 22f));
+                new Vector2(0.5f, 0.785f), new Vector2(0.5f, 0.785f),
+                new Vector2(-210f, -28f), new Vector2(210f, 28f));
             poiseImg.raycastTarget = false;
             _poisePanel = poiseImg.gameObject;
 
             _poiseTitleTxt = GameUIKit.MakeText(
                 "PoiseLbl", poiseImg.transform, "", 12, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleCenter,
-                new Vector2(0f, 0.48f), new Vector2(1f, 0.96f), new Vector2(10f, 0f), new Vector2(-10f, 0f));
+                new Vector2(0f, 0.48f), new Vector2(1f, 0.84f), new Vector2(16f, 0f), new Vector2(-16f, 0f));
             _poiseTitleTxt.raycastTarget = false;
 
             var poiseBar = GameUIKit.MakeBar(
                 "PoiseBar", poiseImg.transform, new Color(0.88f, 0.68f, 0.24f),
-                new Vector2(0.04f, 0.12f), new Vector2(0.96f, 0.46f), Vector2.zero, Vector2.zero);
+                new Vector2(0.05f, 0.16f), new Vector2(0.95f, 0.46f), Vector2.zero, Vector2.zero);
             _poiseFill = poiseBar.fill;
             _poisePanel.SetActive(false);
         }

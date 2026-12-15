@@ -304,16 +304,16 @@ namespace AbyssalDungeon.VFX
             // Subtle dual-dagger cross-slash glint on Assassin heavy/finisher (local player only)
             if (classId == 3 && isLocalPlayer && (isHeavy || step == 2))
             {
-                vfxMgr.SpawnVFX(VFXType.Wpn_Asn_DualBladeSlash, unitRootPos + Vector3.up * 0.96f + fwd * 0.22f,
-                    facing, 0.26f, null, null, isHeavy ? 0.85f : 0.72f);
+                // Handled cleanly by ActorUnit's Tsubame Gaeshi calligraphic triple-slash (zero cluttered extra layer!)
                 return;
             }
 
-            // Staff casters (Mage, Druid): subtle muzzle glint on local player heavy/finisher only
+            // Staff casters (Mage, Druid): crisp subtle cast glint at staff tip on local heavy/finisher only
             if ((classId == 5 || classId == 8) && isLocalPlayer && (isHeavy || step == 2))
             {
+                Color staffCol = CombatFeelManager.GetUnifiedClassVfxColor(classId, c);
                 vfxMgr.SpawnVFX(VFXType.Wpn_MuzzleCastBurst, unitRootPos + Vector3.up * 1.15f + fwd * 0.65f,
-                    facing, 0.24f, c, null, isHeavy ? 0.68f : 0.52f);
+                    facing, 0.22f, staffCol, null, isHeavy ? 0.58f : 0.45f);
             }
         }
 
@@ -328,7 +328,8 @@ namespace AbyssalDungeon.VFX
             float radius = 3.0f,
             bool isLocalPlayer = true)
         {
-            Color col = skillColor != default ? skillColor : GetDefaultClassColor(classId);
+            // Enforce unified class signature color across Q, 2, E, and R so every skill matches the character's weapon identity!
+            Color col = CombatFeelManager.GetUnifiedClassVfxColor(classId, skillColor);
             bool isUlt = (slot == 3);
             float aiScale = isLocalPlayer ? 1.0f : 0.62f;
 
@@ -344,73 +345,74 @@ namespace AbyssalDungeon.VFX
 
             if (vfxMgr == null) return;
 
-            // 1. MELEE WEAPON ARC SKILLS (Sword, Greatsword, Dagger, Mace, Hammer, Fists):
-            //    MultiArcRoutine ALREADY draws the crisp tailored weapon swing arc + live blade trail.
-            //    Never pile extra explosions, light pillars, or GnG blobs on top of melee weapon swings!
+            // 1. MELEE WEAPON ARC SKILLS:
+            //    MultiArcRoutine ALREADY renders crisp calligraphic weapon swings synced to unified class color!
             if (kind == SkillKind.MeleeArc)
-            {
-                // Assassin Venom (slot 2): compact poison mist glint on blade
-                if (classId == 3 && slot == 2)
-                {
-                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_PoisonImpact,
-                        casterRootPos + fwd * 0.85f + Vector3.up * 0.08f,
-                        facing, 0.45f, null, null, 0.75f * aiScale);
-                }
                 return;
-            }
 
-            // 2. ASSASSIN BESPOKE SHADOW/DASH SKILLS (single clean layer, never stacked)
-            if (classId == 3)
-            {
-                if (kind == SkillKind.SelfAoE)
-                {
-                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_ShadowBurst, casterRootPos + Vector3.up * 0.05f,
-                        facing, 0.65f, null, null, (isUlt ? 1.05f : 0.85f) * aiScale);
-                }
-                else if (kind == SkillKind.Dash)
-                {
-                    vfxMgr.SpawnVFX(VFXType.Wpn_Asn_DashAfterimage, casterRootPos, facing, 0.42f, null, null, 0.90f * aiScale);
-                }
-                return;
-            }
-
-            // 3. SINGLE CLEAN WEAPON/SPELL-MATCHED LAYER PER SKILL KIND (Zero double/triple stacking!)
+            // 2. SINGLE CLEAN, COLOR-SYNCED, READABLE VFX PER SKILL KIND (Zero double-stacking or messy teamfight clutter!)
             switch (kind)
             {
                 case SkillKind.SelfAoE:
                 case SkillKind.Taunt:
-                    // Sword/Greatsword/Staff AoE: ONE clean spinning wave around caster (no stacked explosion + pillar)
-                    vfxMgr.SpawnVFX(VFXType.Wpn_SpinWhirlwind,
-                        casterRootPos + Vector3.up * 0.45f,
-                        facing, isUlt ? 0.58f : 0.42f, col, null,
-                        Mathf.Clamp((radius > 0.5f ? radius : 3.2f) * 0.30f, 0.82f, 1.35f) * aiScale);
+                    // Unified Calligraphic 360 Cyclone in exact class color (replaces hardcoded gold & pink blobs!)
+                    CombatFeelManager.I.SpawnCalligraphicWhirlwind(
+                        casterRootPos + Vector3.up * 0.96f,
+                        facing,
+                        Mathf.Clamp(radius > 0.5f ? radius * 0.55f : 2.1f, 1.45f, 3.1f),
+                        col,
+                        isUltimate: isUlt && isLocalPlayer,
+                        scaleMult: aiScale);
                     break;
 
                 case SkillKind.GroundAoE:
                 case SkillKind.Trap:
                 {
-                    // True spell/trap AoE: ONE clean focused impact at clamped target ground
-                    string gngKey = GetSkillVfxKey(classId, slot, kind, out _, out float dur, out float scale);
-                    if (!string.IsNullOrEmpty(gngKey) && (isLocalPlayer || isUlt))
+                    // Clean color-synced calligraphic cross-burst + focused arcane/elemental sparks (zero blinding opaque walls!)
+                    float impactR = Mathf.Clamp((radius > 0.5f ? radius * 0.45f : 1.75f), 1.25f, 2.85f) * aiScale;
+                    if (isUlt && isLocalPlayer)
                     {
-                        SpawnGnG(gngKey, targetGround + Vector3.up * 0.18f, facing,
-                            Mathf.Min(dur, 1.15f), scale * (isUlt ? 0.88f : 0.72f) * aiScale, null, isLocalPlayer);
+                        CombatFeelManager.I.SpawnCalligraphicWhirlwind(
+                            targetGround + Vector3.up * 0.55f,
+                            facing,
+                            impactR,
+                            col,
+                            isUltimate: true,
+                            scaleMult: 1.0f);
                     }
                     else
                     {
-                        vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
-                            targetGround + Vector3.up * 0.35f,
-                            Quaternion.LookRotation(Vector3.up), 0.48f, col, null,
-                            Mathf.Clamp((radius > 0.5f ? radius : 3.0f) * 0.28f, 0.72f, 1.25f) * aiScale);
+                        CombatFeelManager.I.SpawnTsubameCrossSlash(
+                            targetGround + Vector3.up * 0.55f,
+                            facing,
+                            impactR,
+                            155f,
+                            col,
+                            0.26f,
+                            0.64f * aiScale,
+                            tripleCross: false);
                     }
+                    vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
+                        targetGround + Vector3.up * 0.45f,
+                        Quaternion.LookRotation(Vector3.up), 0.44f, col, null,
+                        Mathf.Clamp((radius > 0.5f ? radius : 3.0f) * 0.26f, 0.65f, 1.18f) * aiScale);
                     break;
                 }
 
                 case SkillKind.Dash:
-                    // Monk Dragon Fist: ONE crisp forward thrust wave
-                    vfxMgr.SpawnVFX(VFXType.Wpn_ThrustPierce,
-                        casterRootPos + Vector3.up * 0.92f + fwd * 0.45f,
-                        facing, 0.36f, col, null, 0.95f * aiScale);
+                    // Assassin Shadow Step / Monk Dragon Fist: crisp unified-color directional lance (glass clones handle afterimage!)
+                    if (classId == 7)
+                    {
+                        vfxMgr.SpawnVFX(VFXType.Wpn_ThrustPierce,
+                            casterRootPos + Vector3.up * 0.95f + fwd * 0.45f,
+                            facing, 0.34f, col, null, 0.92f * aiScale);
+                    }
+                    else
+                    {
+                        CombatFeelManager.I.SpawnTsubameCrossSlash(
+                            casterRootPos + Vector3.up * 1.0f + fwd * 0.35f,
+                            facing, 1.65f * aiScale, 150f, col, 0.24f, 0.62f * aiScale, tripleCross: false);
+                    }
                     break;
 
                 case SkillKind.ShieldSelf:
@@ -418,10 +420,10 @@ namespace AbyssalDungeon.VFX
                 case SkillKind.BuffSelf:
                 case SkillKind.BuffAll:
                 case SkillKind.Cleanse:
-                    // Defensive / Warcry / Aegis: ONE restrained barrier pulse
+                    // Clean metallic/holy deflection spark pulse in unified class color (zero spiderweb barriers!)
                     vfxMgr.SpawnVFX(VFXType.Wpn_ShieldBlockAegis,
-                        casterRootPos + Vector3.up * 0.95f + fwd * 0.25f,
-                        facing, 0.44f, col, null, (isUlt ? 0.96f : 0.78f) * aiScale);
+                        casterRootPos + Vector3.up * 0.95f + fwd * 0.20f,
+                        facing, 0.38f, col, null, (isUlt ? 0.95f : 0.78f) * aiScale);
                     break;
 
                 case SkillKind.HealAll:
@@ -429,19 +431,19 @@ namespace AbyssalDungeon.VFX
                 case SkillKind.Revive:
                 case SkillKind.Summon:
                 case SkillKind.Transform:
-                    // Restrained golden/emerald sanctuary flash (no blinding stack)
+                    // Clean restrained spark shimmer in unified class color
                     vfxMgr.SpawnVFX(VFXType.Wpn_SpellImpact,
                         casterRootPos + Vector3.up * 0.85f,
-                        Quaternion.identity, 0.42f, col, null, (isUlt ? 0.95f : 0.74f) * aiScale);
+                        Quaternion.identity, 0.40f, col, null, (isUlt ? 0.92f : 0.72f) * aiScale);
                     break;
 
                 case SkillKind.Projectile:
-                    // Bow (Ranger): NO muzzle explosion flash; Spell casters: compact subtle cast spark
+                    // Bow (Ranger): NO muzzle flash (sleek helical arrow speaks for itself); Staff/Grimoire: subtle cast glint
                     if (classId != 4 && isLocalPlayer)
                     {
                         vfxMgr.SpawnVFX(VFXType.Wpn_MuzzleCastBurst,
                             casterRootPos + Vector3.up * 1.12f + fwd * 0.55f,
-                            facing, 0.26f, col, null, 0.62f);
+                            facing, 0.22f, col, null, 0.55f);
                     }
                     break;
             }
@@ -530,42 +532,21 @@ namespace AbyssalDungeon.VFX
 
         public void PlayHitVfx(int attackerClassId, bool critOrHeavy, Vector3 hitWorldPos, Quaternion rot, bool isLocalPlayer = true)
         {
-            // Keep screen crisp during 4-hero combat: CombatFeelManager.SpawnHitImpact already renders
-            // sharp contact sparks for every hit; only layer a compact GnG hit accent on local player Crits/Heavies!
-            if (!isLocalPlayer || !critOrHeavy)
-                return;
-
-            string key = "GnG_Hit_Metal";
-            if (attackerClassId == 1 || attackerClassId == 9)
-                key = "GnG_Hit_HolyHammer";
-            else if (attackerClassId == 0 || attackerClassId == 2 || attackerClassId == 3 || attackerClassId == 6)
-                key = "GnG_Hit_Sword";
-
-            SpawnGnG(key, hitWorldPos, rot, 0.48f, 0.58f, null, isLocalPlayer);
+            // CombatFeelManager.SpawnHitImpact now renders crisp Sekiro-style razor X-cross slash cuts
+            // + true 3D directional flying steel/crimson sparks on every hit; avoid layering noisy opaque GnG spheres!
+            return;
         }
 
         public GameObject AttachProjectileCore(Transform projParent, ActorUnit owner, StatusType status, bool isArrow)
         {
+            // All hero weapons (Bow, Arcane Staff, Nature Staff, Warlock Grimoire, Cleric Smite) now render sleek
+            // custom helical ribbon projectiles (WeaponVfxFactory.BuildProjectile3DVisual) with zero bulky sphere clutter!
             if (isArrow || projParent == null) return null;
-            bool isLocal = owner != null && owner.IsLocalPlayer;
-            // Skip heavy GnG particle orb cores on AI companions so 4-player combat stays readable
-            if (!isLocal && owner != null && owner.Team == Team.Hero)
-                return null;
+            if (owner != null && owner.Team == Team.Hero) return null;
 
-            string key = null;
-            int cid = (owner != null && owner.HeroClass != null) ? owner.HeroClass.id : -1;
-            if (status == StatusType.Burn || (cid == 5 && owner.BuildIndex == 0))
-                key = "GnG_Proj_FireBall";
-            else if (status == StatusType.Slow || status == StatusType.Freeze || cid == 5)
-                key = "GnG_Proj_IceBall";
-            else if (cid == 6 || (owner != null && owner.Team == Team.Monster))
-                key = "GnG_Proj_GhostBall";
-            else if (cid == 8)
-                key = "GnG_Proj_IceBall";
-            else if (cid == 9 || cid == 0 || cid == 1)
-                key = "GnG_Proj_Adjudication";
-
-            if (string.IsNullOrEmpty(key)) return null;
+            string key = "GnG_Proj_GhostBall";
+            if (status == StatusType.Burn) key = "GnG_Proj_FireBall";
+            else if (status == StatusType.Slow || status == StatusType.Freeze) key = "GnG_Proj_IceBall";
 
             GameObject prefab = LoadGnGPrefab(key);
             if (prefab == null) return null;
@@ -574,7 +555,7 @@ namespace AbyssalDungeon.VFX
             PrepareGnGInstanceForUrpVisibility(core);
             core.transform.localPosition = Vector3.zero;
             core.transform.localRotation = Quaternion.identity;
-            core.transform.localScale = Vector3.one * 0.50f;
+            core.transform.localScale = Vector3.one * 0.44f;
             RestartEffectSystems(core);
             return core;
         }

@@ -177,6 +177,7 @@ namespace AbyssGame
     {
         private Transform _root;
         private Animator _animator;
+        private ActorUnit _unit;
         private bool _customConstruct;
         private Vector3 _baseLocalPos;
         private Quaternion _baseLocalRot = Quaternion.identity;
@@ -184,6 +185,7 @@ namespace AbyssGame
         private float _phase;
         private float _attackPulse;
         private float _hitPulse;
+        private float _stunBlend;
         private bool _dead;
         private float _deathProgress;
 
@@ -191,6 +193,7 @@ namespace AbyssGame
         {
             _root = root;
             _animator = anim;
+            _unit = GetComponentInParent<ActorUnit>();
             _customConstruct = customConstruct;
             _baseLocalPos = root != null ? root.localPosition : Vector3.zero;
             _baseLocalRot = root != null ? root.localRotation : Quaternion.identity;
@@ -219,6 +222,10 @@ namespace AbyssGame
                 return;
             }
 
+            if (_unit == null) _unit = GetComponentInParent<ActorUnit>();
+            bool stunned = _unit != null && (_unit.IsStaggered || _unit.HasStatus(StatusType.Stun));
+            _stunBlend = Mathf.MoveTowards(_stunBlend, stunned ? 1f : 0f, dt * 6.5f);
+
             Vector3 delta = _root.position - _lastPos;
             delta.y = 0f;
             float planarSpeed = delta.magnitude / dt;
@@ -228,18 +235,21 @@ namespace AbyssGame
             _attackPulse = Mathf.MoveTowards(_attackPulse, 0f, dt * 3.8f);
             _hitPulse = Mathf.MoveTowards(_hitPulse, 0f, dt * 5.2f);
 
+            float dazePitch = _stunBlend * (13f + Mathf.Sin(Time.time * 4.2f) * 3.5f);
+            float dazeRoll = _stunBlend * Mathf.Sin(Time.time * 5.6f) * 8.5f;
+
             if (_customConstruct || _animator == null)
             {
                 float bob = planarSpeed > 0.25f ? Mathf.Abs(Mathf.Sin(_phase)) * 0.09f : Mathf.Sin(_phase) * 0.03f;
-                float pitch = _attackPulse * 24f - _hitPulse * 18f;
-                float roll = planarSpeed > 0.25f ? Mathf.Sin(_phase) * 5.5f : 0f;
-                _root.localPosition = _baseLocalPos + new Vector3(0f, bob, 0f);
+                float pitch = _attackPulse * 24f - _hitPulse * 18f + dazePitch;
+                float roll = (planarSpeed > 0.25f ? Mathf.Sin(_phase) * 5.5f : 0f) + dazeRoll;
+                _root.localPosition = _baseLocalPos + new Vector3(0f, bob - _stunBlend * 0.08f, 0f);
                 _root.localRotation = _baseLocalRot * Quaternion.Euler(pitch, 0f, roll);
             }
-            else if (_hitPulse > 0.01f)
+            else if (_hitPulse > 0.01f || _stunBlend > 0.01f)
             {
-                // Subtle physical recoil tilt on hit reaction while preserving base rig transform
-                _root.localRotation = _baseLocalRot * Quaternion.Euler(-_hitPulse * 10f, 0f, 0f);
+                // Crisp physical recoil on strike + readable dazed slump & side sway while stunned/staggered
+                _root.localRotation = _baseLocalRot * Quaternion.Euler(-_hitPulse * 11f + dazePitch, 0f, dazeRoll);
             }
             else
             {
