@@ -119,12 +119,32 @@ try {
         if (-not $gh) {
             Write-Warning "Chua cai GitHub CLI (gh). Hay upload thu cong 2 file tren len GitHub Releases."
         } else {
-            Write-Host "3. Dang tao GitHub Release v$Version va tai 2 file len..." -ForegroundColor Cyan
-            & gh release create "v$Version" $ZipPath $ManifestPath --repo "$RepoOwner/$RepoName" --title "Abyssal Dungeon 3D v$Version" --notes $Notes
-            if ($LASTEXITCODE -ne 0) {
-                throw "gh release create that bai (exit $LASTEXITCODE)"
+            $tag = "v$Version"
+            Write-Host "3. Dang dang GitHub Release $tag ($RepoOwner/$RepoName)..." -ForegroundColor Cyan
+            $prevErrPref = $ErrorActionPreference
+            $ErrorActionPreference = "Continue"
+            & gh release view $tag --repo "$RepoOwner/$RepoName" 2>&1 | Out-Null
+            $exists = ($LASTEXITCODE -eq 0)
+            $ErrorActionPreference = $prevErrPref
+
+            if ($exists) {
+                Write-Host "   Release $tag da ton tai -> dang cap nhat tep va ghi chu..." -ForegroundColor Cyan
+                & gh release upload $tag $ZipPath $ManifestPath --repo "$RepoOwner/$RepoName" --clobber
+                if ($LASTEXITCODE -ne 0) {
+                    throw "gh release upload that bai (exit $LASTEXITCODE)"
+                }
+                & gh release edit $tag --repo "$RepoOwner/$RepoName" --title "Abyssal Dungeon 3D $tag" --notes $Notes --latest
+                if ($LASTEXITCODE -ne 0) {
+                    throw "gh release edit that bai (exit $LASTEXITCODE)"
+                }
+            } else {
+                & gh release create $tag $ZipPath $ManifestPath --repo "$RepoOwner/$RepoName" --title "Abyssal Dungeon 3D $tag" --notes $Notes --latest
+                if ($LASTEXITCODE -ne 0) {
+                    throw "gh release create that bai (exit $LASTEXITCODE)"
+                }
             }
             Write-Host "DA PHAT HANH LEN GITHUB RELEASES THANH CONG!" -ForegroundColor Green
+            Write-Host "URL: https://github.com/$RepoOwner/$RepoName/releases/tag/$tag" -ForegroundColor Green
         }
     } else {
         Write-Host "BUOC CUOI - Dang len GitHub Releases (10 giay):" -ForegroundColor Yellow
