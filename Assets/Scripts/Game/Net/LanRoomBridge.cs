@@ -50,6 +50,7 @@ namespace AbyssGame
         // "monster_kill", "telegraph_fx", "run_end"
         public string op;
         public string code;
+        public string version;
         public string reason;
         public int peerId;
         public int targetPeerId = -1;
@@ -139,6 +140,7 @@ namespace AbyssGame
 
         public event Action OnStatusChanged;
         public event Action<string> OnRoomNotice;
+        public event Action<string, string> OnVersionMismatch;
         public event Action<LobbyNetMsg, string> OnCoopMessage;
 
         private void EmitRoomNotice(string message)
@@ -248,6 +250,7 @@ namespace AbyssGame
             string hostReq = JsonUtility.ToJson(new LobbyNetMsg
             {
                 op = "relay_host",
+                version = GameAutoUpdater.CurrentVersion,
                 name = GameSession.I.Profile.heroName,
                 classId = GameSession.I.Profile.selectedClass,
                 buildId = GameSession.I.Profile.selectedBuild,
@@ -292,6 +295,7 @@ namespace AbyssGame
             {
                 op = "relay_join",
                 code = cleanCode,
+                version = GameAutoUpdater.CurrentVersion,
                 name = GameSession.I.Profile.heroName,
                 classId = GameSession.I.Profile.selectedClass,
                 buildId = GameSession.I.Profile.selectedBuild,
@@ -361,6 +365,7 @@ namespace AbyssGame
                 SendToHost(new LobbyNetMsg
                 {
                     op = "join",
+                    version = GameAutoUpdater.CurrentVersion,
                     name = GameSession.I.Profile.heroName,
                     classId = GameSession.I.Profile.selectedClass,
                     buildId = GameSession.I.Profile.selectedBuild,
@@ -674,7 +679,12 @@ namespace AbyssGame
                 IsConnectingOnline = false;
                 IsHosting = false;
                 IsConnectedClient = false;
-                SetStatus("Lỗi Online: " + (string.IsNullOrEmpty(msg.reason) ? "Không kết nối được" : msg.reason));
+                string errText = string.IsNullOrEmpty(msg.reason) ? "Không kết nối được" : msg.reason;
+                SetStatus("Lỗi Online: " + errText);
+                if (string.Equals(msg.code, "version_mismatch", StringComparison.OrdinalIgnoreCase))
+                {
+                    OnVersionMismatch?.Invoke(GameAutoUpdater.CurrentVersion, msg.version ?? "");
+                }
                 return;
             }
 
@@ -690,6 +700,18 @@ namespace AbyssGame
             {
                 if (msg.op == "join")
                 {
+                    if (!IsOnlineRelay && !string.IsNullOrEmpty(msg.version) &&
+                        !string.Equals(msg.version.Trim(), GameAutoUpdater.CurrentVersion, StringComparison.OrdinalIgnoreCase))
+                    {
+                        SendPacketFromHost(new LobbyNetMsg
+                        {
+                            op = "relay_error",
+                            code = "version_mismatch",
+                            version = GameAutoUpdater.CurrentVersion,
+                            reason = $"Phiên bản game không khớp (Bạn: v{msg.version} · Chủ phòng: v{GameAutoUpdater.CurrentVersion}). Vui lòng cập nhật bản mới!"
+                        }, msg.peerId);
+                        return;
+                    }
                     int targetSlot = FindFreeHumanSlot();
                     if (targetSlot < 0)
                     {

@@ -14,6 +14,9 @@ namespace AbyssGame
         private GameObject _howToModal;
         private GameObject _settingsModal;
         private GameObject _accountModal;
+        private GameUIKit.UpdateModalHandle _updateModal;
+        private Button _updateCheckBtn;
+        private Text _updateCheckBtnLbl;
         private Text _heroInfoTitleTxt;
         private Text _heroInfoSubTxt;
         private Image _heroPortraitImg;
@@ -154,9 +157,19 @@ namespace AbyssGame
                 GameUIKit.GetIcon("skull_boss"));
 
             GameUIKit.MakeText("FooterVer", leftCard.transform,
-                "ANCIENT GOTHIC EDITION • 10 CLASSES • 30 BUILDS • LAN CO-OP",
+                $"ANCIENT GOTHIC EDITION • v{GameAutoUpdater.CurrentVersion} • 10 CLASSES • ONLINE CO-OP",
                 12, FontStyle.Italic, GameUIKit.ColMuted, TextAnchor.MiddleCenter,
                 new Vector2(0.05f, 0f), new Vector2(0.95f, 0f), new Vector2(0f, 14f), new Vector2(0f, 38f));
+
+            // Top-Right Compact Version & Update Check Button
+            _updateCheckBtn = GameUIKit.MakeStyledButton("BtnCheckUpdate", root,
+                $"Phiên bản v{GameAutoUpdater.CurrentVersion}  •  Kiểm tra cập nhật", 12, UIButtonStyle.Secondary,
+                new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-340f, -72f), new Vector2(-36f, -30f), () =>
+                {
+                    _updateModal?.OpenManualCheck();
+                },
+                GameUIKit.GetIcon("portal"));
+            _updateCheckBtnLbl = _updateCheckBtn.transform.Find("Label")?.GetComponent<Text>();
 
             // Bottom-Right 3D Hero Stage Plaque
             var stageBanner = GameUIKit.MakeStyledPanel(
@@ -176,11 +189,35 @@ namespace AbyssGame
             BuildHowToModal(root);
             BuildSettingsModal(root);
             _accountModal = GameUIKit.BuildAccountModal(root, RefreshHeroSummaryAfterAuth, allowSkipClose: true);
+            _updateModal = GameUIKit.BuildUpdateModal(root);
+
             if (!GameSession.I.HasLoggedInAccount && _accountModal != null)
             {
                 _accountModal.transform.SetAsLastSibling();
                 _accountModal.SetActive(true);
             }
+
+            // Silent background update check on MainMenu entry; auto-pops Gothic Update Modal once if newer version exists
+            GameAutoUpdater.I.CheckForUpdate(force: false, res =>
+            {
+                if (this == null || res == null || !res.HasUpdate) return;
+                if (_updateCheckBtn != null)
+                    GameUIKit.SetButtonStyle(_updateCheckBtn, UIButtonStyle.Primary);
+                if (_updateCheckBtnLbl != null)
+                    _updateCheckBtnLbl.text = $"CẬP NHẬT MỚI: v{res.LatestVersion}!";
+
+                if (!GameAutoUpdater.I.AutoPopupShownThisSession && _updateModal != null &&
+                    (_accountModal == null || !_accountModal.activeSelf))
+                {
+                    GameAutoUpdater.I.AutoPopupShownThisSession = true;
+                    _updateModal.ShowForUpdate(res);
+                }
+            });
+        }
+
+        private void OnDestroy()
+        {
+            _updateModal?.Dispose();
         }
 
         private void RefreshHeroSummaryAfterAuth()
@@ -203,6 +240,13 @@ namespace AbyssGame
                 _heroPreview.transform.position = new Vector3(1.35f, 0.02f, -0.55f);
                 _heroPreview.transform.rotation = Quaternion.Euler(0f, -162f, 0f);
                 SetSafeLobbyBool(_heroAnim, true);
+            }
+
+            var cachedUp = GameAutoUpdater.I.LastResult;
+            if (cachedUp != null && cachedUp.HasUpdate && !GameAutoUpdater.I.AutoPopupShownThisSession && _updateModal != null)
+            {
+                GameAutoUpdater.I.AutoPopupShownThisSession = true;
+                _updateModal.ShowForUpdate(cachedUp);
             }
         }
 
@@ -332,6 +376,7 @@ namespace AbyssGame
         private InputField _relayUrlInput;
         private InputField _ipInput;
         private GameObject _accountModal;
+        private GameUIKit.UpdateModalHandle _updateModal;
         private GameObject _joinNoticeBox;
         private Text _joinNoticeTxt;
         private float _joinNoticeTimer;
@@ -658,20 +703,30 @@ namespace AbyssGame
             }
 
             _accountModal = GameUIKit.BuildAccountModal(root, RefreshUI, allowSkipClose: true);
+            _updateModal = GameUIKit.BuildUpdateModal(root);
             GameSession.I.OnPartyChanged += RefreshUI;
             LanRoomBridge.I.OnStatusChanged += RefreshStatusTextOnly;
             LanRoomBridge.I.OnRoomNotice += ShowJoinNotice;
+            LanRoomBridge.I.OnVersionMismatch += HandleVersionMismatch;
             RefreshUI();
+        }
+
+        private void HandleVersionMismatch(string clientVer, string hostVer)
+        {
+            GameAudio.I?.PlaySfx(GameSfx.Loot, 0.85f);
+            _updateModal?.ShowVersionMismatch(clientVer, hostVer);
         }
 
         private void OnDestroy()
         {
+            _updateModal?.Dispose();
             if (GameSession.I != null)
                 GameSession.I.OnPartyChanged -= RefreshUI;
             if (LanRoomBridge.I != null)
             {
                 LanRoomBridge.I.OnStatusChanged -= RefreshStatusTextOnly;
                 LanRoomBridge.I.OnRoomNotice -= ShowJoinNotice;
+                LanRoomBridge.I.OnVersionMismatch -= HandleVersionMismatch;
             }
         }
 
@@ -705,7 +760,7 @@ namespace AbyssGame
             {
                 var s = GameSession.I;
                 string code = !string.IsNullOrEmpty(LanRoomBridge.I.OnlineRoomCode) ? LanRoomBridge.I.OnlineRoomCode : s.RoomCode;
-                _roomHeaderTxt.text = $"PHÒNG: {code}  •  Thành viên: {s.ActivePartyCount()}/4 ({LanRoomBridge.I.ConnectedHumanCount} Người Thật)";
+                _roomHeaderTxt.text = $"PHÒNG: {code}  •  v{GameAutoUpdater.CurrentVersion}  •  Thành viên: {s.ActivePartyCount()}/4 ({LanRoomBridge.I.ConnectedHumanCount} Người Thật)";
             }
             if (_startDungeonBtn != null)
             {

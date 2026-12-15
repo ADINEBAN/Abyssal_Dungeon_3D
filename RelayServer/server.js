@@ -222,8 +222,10 @@ class Peer {
     if (msg.op === 'relay_host') {
       detachFromRoom(this);
       const code = generateRoomCode();
+      const version = typeof msg.version === 'string' ? msg.version.trim().slice(0, 24) : '';
       const room = {
         code,
+        version,
         host: this,
         clients: new Map(),
         nextPeerId: 1,
@@ -234,8 +236,8 @@ class Peer {
       this.roomCode = code;
       this.isHost = true;
       this.peerId = 0;
-      this.sendJson({ op: 'relay_hosted', code, peerId: 0 });
-      console.log(`[Relay] Hosted room ${code} (total rooms: ${rooms.size})`);
+      this.sendJson({ op: 'relay_hosted', code, peerId: 0, version });
+      console.log(`[Relay] Hosted room ${code} v=${version || 'none'} (total rooms: ${rooms.size})`);
       return;
     }
 
@@ -245,6 +247,18 @@ class Peer {
       const room = rooms.get(code);
       if (!room || !room.host || room.host.closed) {
         this.sendJson({ op: 'relay_error', reason: `Không tìm thấy phòng mã ${code}` });
+        return;
+      }
+      const clientVer = typeof msg.version === 'string' ? msg.version.trim().slice(0, 24) : '';
+      if (room.version && room.version !== clientVer) {
+        const cliLabel = clientVer || 'cũ';
+        this.sendJson({
+          op: 'relay_error',
+          code: 'version_mismatch',
+          version: room.version,
+          reason: `Phiên bản game không khớp (Bạn: v${cliLabel} · Chủ phòng: v${room.version}). Vui lòng cập nhật bản mới!`,
+        });
+        console.log(`[Relay] Rejected join to ${code}: version mismatch (client=${cliLabel}, host=${room.version})`);
         return;
       }
       if (1 + room.clients.size >= MAX_PLAYERS_PER_ROOM) {
@@ -338,6 +352,7 @@ const server = http.createServer((req, res) => {
     const body = JSON.stringify({
       service: 'abyssal-dungeon-relay',
       ok: true,
+      protocol: 2,
       rooms: rooms.size,
       peers: allPeers.size,
       uptimeSec: Math.floor(process.uptime()),

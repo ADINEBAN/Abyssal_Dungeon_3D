@@ -1667,5 +1667,324 @@ namespace AbyssGame
             dimRt.gameObject.SetActive(false);
             return dimRt.gameObject;
         }
+
+        // =====================================================================
+        // ANCIENT GOTHIC AUTO-UPDATE & VERSION MISMATCH MODAL
+        // =====================================================================
+        public sealed class UpdateModalHandle
+        {
+            public GameObject Root;
+            private Text _titleTxt;
+            private Text _versionBannerTxt;
+            private Text _notesTxt;
+            private RectTransform _barFill;
+            private Text _barLabel;
+            private Text _statusTxt;
+            private Button _primaryBtn;
+            private Text _primaryBtnLbl;
+            private Button _closeBtn;
+            private Text _closeBtnLbl;
+            private Button _webBtn;
+
+            private UpdateCheckResult _currentInfo;
+            private bool _disposed;
+
+            internal void Bind(
+                GameObject root,
+                Text titleTxt,
+                Text versionBannerTxt,
+                Text notesTxt,
+                RectTransform barFill,
+                Text barLabel,
+                Text statusTxt,
+                Button primaryBtn,
+                Button closeBtn,
+                Button webBtn)
+            {
+                Root = root;
+                _titleTxt = titleTxt;
+                _versionBannerTxt = versionBannerTxt;
+                _notesTxt = notesTxt;
+                _barFill = barFill;
+                _barLabel = barLabel;
+                _statusTxt = statusTxt;
+                _primaryBtn = primaryBtn;
+                _primaryBtnLbl = primaryBtn != null ? primaryBtn.transform.Find("Label")?.GetComponent<Text>() : null;
+                _closeBtn = closeBtn;
+                _closeBtnLbl = closeBtn != null ? closeBtn.transform.Find("Label")?.GetComponent<Text>() : null;
+                _webBtn = webBtn;
+
+                GameAutoUpdater.I.OnDownloadProgress += HandleProgress;
+                GameAutoUpdater.I.OnDownloadFinished += HandleFinished;
+            }
+
+            public void Dispose()
+            {
+                if (_disposed) return;
+                _disposed = true;
+                var up = UnityEngine.Object.FindObjectOfType<GameAutoUpdater>();
+                if (up != null)
+                {
+                    up.OnDownloadProgress -= HandleProgress;
+                    up.OnDownloadFinished -= HandleFinished;
+                }
+            }
+
+            public void OpenManualCheck()
+            {
+                if (Root == null) return;
+                Root.transform.SetAsLastSibling();
+                Root.SetActive(true);
+                _titleTxt.text = "KIỂM TRA BẢN CẬP NHẬT";
+                _versionBannerTxt.text = $"Phiên bản hiện tại: <color=#F8DC85>v{GameAutoUpdater.CurrentVersion}</color>";
+                _notesTxt.text = "Đang kết nối kho phát hành GitHub Releases để kiểm tra bản mới...";
+                SetBarRatio(_barFill, 0f);
+                _barLabel.text = "Đang kiểm tra...";
+                _statusTxt.color = ColMuted;
+                _statusTxt.text = "";
+                SetPrimaryAction("ĐANG KIỂM TRA...", false, UIButtonStyle.Secondary);
+                SetCloseLabel("ĐÓNG", true);
+
+                GameAutoUpdater.I.CheckForUpdate(force: true, res =>
+                {
+                    if (_disposed || Root == null) return;
+                    ApplyCheckResult(res, null);
+                });
+            }
+
+            public void ShowForUpdate(UpdateCheckResult info, string mismatchHeader = null)
+            {
+                if (Root == null) return;
+                Root.transform.SetAsLastSibling();
+                Root.SetActive(true);
+                ApplyCheckResult(info, mismatchHeader);
+            }
+
+            public void ShowVersionMismatch(string clientVer, string hostVer)
+            {
+                if (Root == null) return;
+                Root.transform.SetAsLastSibling();
+                Root.SetActive(true);
+
+                string hostDisplay = string.IsNullOrWhiteSpace(hostVer) ? "mới hơn" : ("v" + GameAutoUpdater.CleanVersion(hostVer));
+                string cliDisplay = "v" + GameAutoUpdater.CleanVersion(clientVer);
+                string header = $"KHÔNG THỂ VÀO PHÒNG — LỆCH PHIÊN BẢN!\nMáy bạn: {cliDisplay}  •  Chủ phòng: {hostDisplay}";
+
+                _titleTxt.text = "CẦN CẬP NHẬT ĐỂ CHƠI CHUNG";
+                _versionBannerTxt.text = $"<color=#FF7868>{header}</color>";
+                _notesTxt.text = "Đang kiểm tra gói cập nhật mới nhất trên GitHub Releases...";
+                SetBarRatio(_barFill, 0f);
+                _barLabel.text = "Đang tìm bản cập nhật...";
+                _statusTxt.color = ColGoldBright;
+                _statusTxt.text = "Đang tải thông tin bản vá...";
+                SetPrimaryAction("ĐANG KIỂM TRA...", false, UIButtonStyle.Secondary);
+                SetCloseLabel("ĐÓNG", true);
+
+                GameAutoUpdater.I.CheckForUpdate(force: true, res =>
+                {
+                    if (_disposed || Root == null) return;
+                    ApplyCheckResult(res, header);
+                });
+            }
+
+            private void ApplyCheckResult(UpdateCheckResult res, string mismatchHeader)
+            {
+                _currentInfo = res;
+                if (res == null)
+                {
+                    _titleTxt.text = "KIỂM TRA BẢN CẬP NHẬT";
+                    _notesTxt.text = "Không lấy được thông tin bản cập nhật.";
+                    SetPrimaryAction("KIỂM TRA LẠI", true, UIButtonStyle.Secondary);
+                    return;
+                }
+
+                if (!string.IsNullOrEmpty(mismatchHeader))
+                {
+                    _titleTxt.text = "CẦN CẬP NHẬT ĐỂ CHƠI CHUNG";
+                    _versionBannerTxt.text = $"<color=#FF7868>{mismatchHeader}</color>";
+                }
+                else if (res.HasUpdate)
+                {
+                    _titleTxt.text = "CÓ BẢN CẬP NHẬT MỚI";
+                    string sizeText = res.SizeBytes > 0 ? $"  •  {(res.SizeBytes / (1024f * 1024f)):0.1} MB" : "";
+                    _versionBannerTxt.text =
+                        $"Hiện tại: <color=#CFC5B2>v{res.CurrentVersion}</color>   →   Mới nhất: <color=#8CFF98>v{res.LatestVersion}</color>{sizeText}";
+                }
+                else
+                {
+                    _titleTxt.text = "PHIÊN BẢN HIỆN TẠI";
+                    _versionBannerTxt.text = $"Bạn đang dùng bản mới nhất: <color=#8CFF98>v{res.CurrentVersion}</color>";
+                }
+
+                if (res.HasUpdate)
+                {
+                    _notesTxt.text = string.IsNullOrWhiteSpace(res.ReleaseNotes)
+                        ? "• Sửa lỗi, tối ưu và nâng cấp nội dung mới cho Abyssal Dungeon 3D.\n• Bấm CẬP NHẬT NGAY để game tự tải, cài đặt và mở lại (không mất tài khoản/save)."
+                        : res.ReleaseNotes;
+                    SetBarRatio(_barFill, 0f);
+                    _barLabel.text = "Sẵn sàng tải bản v" + res.LatestVersion;
+                    _statusTxt.color = ColParchment;
+                    _statusTxt.text = "Tài khoản, cấp độ và đồ đạc của bạn được giữ nguyên 100%.";
+                    SetPrimaryAction("CẬP NHẬT NGAY", true, UIButtonStyle.Primary);
+                    SetCloseLabel("ĐỂ SAU", true);
+                }
+                else if (!string.IsNullOrEmpty(res.Error))
+                {
+                    _notesTxt.text = "Không thể kết nối máy chủ kiểm tra phiên bản.\nChi tiết: " + res.Error;
+                    SetBarRatio(_barFill, 0f);
+                    _barLabel.text = "Không kết nối được";
+                    _statusTxt.color = new Color(0.95f, 0.45f, 0.38f);
+                    _statusTxt.text = "Kiểm tra lại kết nối mạng hoặc bấm Mở Trang Tải.";
+                    SetPrimaryAction("KIỂM TRA LẠI", true, UIButtonStyle.Secondary);
+                    SetCloseLabel("ĐÓNG", true);
+                }
+                else
+                {
+                    _notesTxt.text = string.IsNullOrEmpty(mismatchHeader)
+                        ? "• Chưa có bản phát hành mới hơn trên GitHub Releases.\n• Khi có bản cập nhật mới, game sẽ tự động thông báo tại đây."
+                        : "• Chủ phòng có thể đang chạy bản thử nghiệm mới chưa phát hành lên GitHub Releases.\n• Hãy bảo Chủ phòng đẩy bản mới lên GitHub Releases hoặc gửi lại bản build.";
+                    SetBarRatio(_barFill, 1f);
+                    _barLabel.text = "Đã là bản mới nhất (v" + res.CurrentVersion + ")";
+                    _statusTxt.color = new Color(0.65f, 0.90f, 0.62f);
+                    _statusTxt.text = string.IsNullOrEmpty(mismatchHeader) ? "Trò chơi đã sẵn sàng!" : "Hoặc bấm Kiểm Tra Lại sau khi Chủ phòng phát hành bản mới.";
+                    SetPrimaryAction("KIỂM TRA LẠI", true, UIButtonStyle.Secondary);
+                    SetCloseLabel("ĐÓNG", true);
+                }
+            }
+
+            internal void OnPrimaryClicked()
+            {
+                if (GameAutoUpdater.I.IsDownloading)
+                {
+                    GameAutoUpdater.I.CancelDownload();
+                    return;
+                }
+
+                if (_currentInfo != null && _currentInfo.HasUpdate)
+                {
+                    SetPrimaryAction("HỦY TẢI", true, UIButtonStyle.Danger);
+                    SetCloseLabel("ẨN POPUP", true);
+                    _statusTxt.color = ColGoldBright;
+                    _statusTxt.text = "Đang tải gói cập nhật về máy — vui lòng không tắt mạng...";
+                    GameAutoUpdater.I.StartDownloadAndInstall(_currentInfo);
+                }
+                else
+                {
+                    OpenManualCheck();
+                }
+            }
+
+            internal void OnCloseClicked()
+            {
+                if (Root != null) Root.SetActive(false);
+            }
+
+            internal void OnWebClicked()
+            {
+                string url = (_currentInfo != null && !string.IsNullOrEmpty(_currentInfo.DownloadUrl))
+                    ? GameAutoUpdater.ReleasesPageUrl
+                    : GameAutoUpdater.ReleasesPageUrl;
+                Application.OpenURL(url);
+            }
+
+            private void HandleProgress(float ratio, string text)
+            {
+                if (_disposed || Root == null) return;
+                SetBarRatio(_barFill, ratio);
+                if (_barLabel != null) _barLabel.text = text;
+            }
+
+            private void HandleFinished(bool ok, string msg)
+            {
+                if (_disposed || Root == null) return;
+                _statusTxt.color = ok ? new Color(0.65f, 0.92f, 0.62f) : new Color(0.95f, 0.45f, 0.38f);
+                _statusTxt.text = msg;
+                if (ok)
+                {
+                    SetBarRatio(_barFill, 1f);
+                    if (_barLabel != null) _barLabel.text = "Hoàn tất 100%!";
+                    SetPrimaryAction("ĐANG KHỞI ĐỘNG LẠI...", false, UIButtonStyle.Selected);
+                }
+                else
+                {
+                    SetPrimaryAction(_currentInfo != null && _currentInfo.HasUpdate ? "THỬ CẬP NHẬT LẠI" : "KIỂM TRA LẠI", true, UIButtonStyle.Primary);
+                }
+                SetCloseLabel("ĐÓNG", true);
+            }
+
+            private void SetPrimaryAction(string label, bool interactable, UIButtonStyle style)
+            {
+                if (_primaryBtn == null) return;
+                _primaryBtn.interactable = interactable;
+                SetButtonStyle(_primaryBtn, style);
+                if (_primaryBtnLbl != null) _primaryBtnLbl.text = label;
+            }
+
+            private void SetCloseLabel(string label, bool interactable)
+            {
+                if (_closeBtn == null) return;
+                _closeBtn.interactable = interactable;
+                if (_closeBtnLbl != null) _closeBtnLbl.text = label;
+            }
+        }
+
+        public static UpdateModalHandle BuildUpdateModal(Transform canvasRoot)
+        {
+            var handle = new UpdateModalHandle();
+
+            var dimRt = MakeRect("UpdateModalDim", canvasRoot, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            var dimImg = dimRt.gameObject.AddComponent<Image>();
+            dimImg.color = new Color(0.03f, 0.02f, 0.015f, 0.80f);
+
+            var modal = MakeStyledPanel("UpdateModalBox", dimRt, UIPanelStyle.Dialog,
+                new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                new Vector2(-340f, -245f), new Vector2(340f, 245f));
+
+            MakeIcon("UpCrest", modal.transform, GetIcon("portal"),
+                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(24f, -62f), new Vector2(62f, -24f));
+
+            var titleTxt = MakeText("Title", modal.transform, "CÓ BẢN CẬP NHẬT MỚI", 22, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(72f, -64f), new Vector2(-24f, -20f));
+
+            MakeGothicDivider("UpDiv", modal.transform,
+                new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -76f), new Vector2(0f, -60f));
+
+            var verBannerBox = MakeStyledPanel("VerBanner", modal.transform, UIPanelStyle.Notification,
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -134f), new Vector2(0f, -84f));
+            var versionBannerTxt = MakeText("VerTxt", verBannerBox.transform, "", 14, FontStyle.Bold, ColParchment, TextAnchor.MiddleCenter,
+                Vector2.zero, Vector2.one, new Vector2(16f, 6f), new Vector2(-16f, -6f));
+
+            MakeText("NotesHdr", modal.transform, "NỘI DUNG BẢN CẬP NHẬT:", 13, FontStyle.Bold, ColGold, TextAnchor.MiddleLeft,
+                new Vector2(0.055f, 1f), new Vector2(0.945f, 1f), new Vector2(2f, -162f), new Vector2(0f, -138f));
+
+            var notesBox = MakeStyledPanel("NotesBox", modal.transform, UIPanelStyle.Inventory,
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -310f), new Vector2(0f, -164f));
+            notesBox.gameObject.AddComponent<RectMask2D>().padding = new Vector4(12f, 10f, 12f, 10f);
+            var notesTxt = MakeText("NotesTxt", notesBox.transform, "", 13, FontStyle.Normal, ColParchment, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(16f, 12f), new Vector2(-16f, -12f));
+
+            var bar = MakeBar("UpdateProgressBar", modal.transform, new Color(0.84f, 0.62f, 0.22f, 1f),
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -356f), new Vector2(0f, -322f), 12);
+            SetBarRatio(bar.fill, 0f);
+
+            var statusTxt = MakeText("UpStatus", modal.transform, "", 13, FontStyle.Bold, ColMuted, TextAnchor.MiddleCenter,
+                new Vector2(0.05f, 1f), new Vector2(0.95f, 1f), new Vector2(0f, -396f), new Vector2(0f, -360f));
+
+            var primaryBtn = MakeStyledButton("BtnUpdateNow", modal.transform, "CẬP NHẬT NGAY", 15, UIButtonStyle.Primary,
+                new Vector2(0.05f, 0f), new Vector2(0.51f, 0f), new Vector2(0f, 22f), new Vector2(0f, 74f),
+                () => handle.OnPrimaryClicked(), GetIcon("check_seal"));
+
+            var webBtn = MakeStyledButton("BtnOpenGithub", modal.transform, "TRANG TẢI", 13, UIButtonStyle.Tab,
+                new Vector2(0.53f, 0f), new Vector2(0.75f, 0f), new Vector2(0f, 22f), new Vector2(0f, 74f),
+                () => handle.OnWebClicked());
+
+            var closeBtn = MakeStyledButton("BtnCloseUpdate", modal.transform, "ĐỂ SAU", 14, UIButtonStyle.Secondary,
+                new Vector2(0.77f, 0f), new Vector2(0.95f, 0f), new Vector2(0f, 22f), new Vector2(0f, 74f),
+                () => handle.OnCloseClicked());
+
+            handle.Bind(dimRt.gameObject, titleTxt, versionBannerTxt, notesTxt, bar.fill, bar.label, statusTxt, primaryBtn, closeBtn, webBtn);
+            dimRt.gameObject.SetActive(false);
+            return handle;
+        }
     }
 }

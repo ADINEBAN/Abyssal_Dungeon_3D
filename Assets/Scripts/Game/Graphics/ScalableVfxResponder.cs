@@ -45,7 +45,7 @@ namespace AbyssGame
 
         private void CacheBaseValues()
         {
-            if (_cached) return;
+            if (_cached && _systems != null && _baseBursts != null) return;
             _cached = true;
 
             _systems = GetComponentsInChildren<ParticleSystem>(true);
@@ -110,7 +110,7 @@ namespace AbyssGame
                     var em = ps.emission;
                     em.rateOverTimeMultiplier = _baseRateOverTime[i] * mult;
 
-                    var baseBurstArr = _baseBursts[i];
+                    var baseBurstArr = (_baseBursts != null && i < _baseBursts.Length) ? _baseBursts[i] : null;
                     if (baseBurstArr != null && baseBurstArr.Length > 0)
                     {
                         for (int b = 0; b < baseBurstArr.Length; b++)
