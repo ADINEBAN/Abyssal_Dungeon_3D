@@ -448,9 +448,12 @@ namespace AbyssGame
                 new Vector2(0.048f, 1f), new Vector2(0.195f, 1f), new Vector2(2f, -176f), new Vector2(0f, -142f));
             var relayBg = GameUIKit.MakeStyledPanel("RelayBox", left.transform, UIPanelStyle.Inventory,
                 new Vector2(0.20f, 1f), new Vector2(0.955f, 1f), new Vector2(0f, -176f), new Vector2(0f, -142f));
-            var relayTxt = GameUIKit.MakeText("Text", relayBg.transform, LanRoomBridge.I.RelayUrl, 12, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
-                Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
+            relayBg.gameObject.AddComponent<RectMask2D>().padding = new Vector4(10f, 4f, 10f, 4f);
+            var relayTxt = GameUIKit.MakeText("Text", relayBg.transform, LanRoomBridge.I.RelayUrl, 11, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.MiddleLeft,
+                Vector2.zero, Vector2.one, new Vector2(12f, 4f), new Vector2(-12f, -4f));
+            relayTxt.horizontalOverflow = HorizontalWrapMode.Overflow;
             _relayUrlInput = relayBg.gameObject.AddComponent<InputField>();
+            _relayUrlInput.lineType = InputField.LineType.SingleLine;
             _relayUrlInput.textComponent = relayTxt;
             _relayUrlInput.text = LanRoomBridge.I.RelayUrl;
             _relayUrlInput.onEndEdit.AddListener(v => { if (!string.IsNullOrWhiteSpace(v)) LanRoomBridge.I.RelayUrl = v; });

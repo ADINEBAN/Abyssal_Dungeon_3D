@@ -100,7 +100,9 @@ namespace AbyssGame
     public class LanRoomBridge : MonoBehaviour
     {
         public const string RelayUrlPrefKey = "Abyssal_OnlineRelayUrl";
-        public const string DefaultRelayUrl = "ws://127.0.0.1:8787";
+        private const string RelayUrlVerPrefKey = "Abyssal_OnlineRelayUrlVer";
+        private const int CurrentRelayDefaultVer = 1;
+        public const string DefaultRelayUrl = "ws://toeic-trainer-api.koreacentral.cloudapp.azure.com:8787";
 
         private static LanRoomBridge _inst;
         public static LanRoomBridge I
@@ -162,11 +164,29 @@ namespace AbyssGame
 
         public string RelayUrl
         {
-            get => PlayerPrefs.GetString(RelayUrlPrefKey, DefaultRelayUrl);
+            get
+            {
+                string saved = PlayerPrefs.GetString(RelayUrlPrefKey, DefaultRelayUrl);
+                if (PlayerPrefs.GetInt(RelayUrlVerPrefKey, 0) < CurrentRelayDefaultVer)
+                {
+                    if (string.IsNullOrWhiteSpace(saved) ||
+                        saved.IndexOf("127.0.0.1", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        saved.IndexOf("localhost", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                        saved.IndexOf("192.168.", StringComparison.OrdinalIgnoreCase) >= 0)
+                    {
+                        saved = DefaultRelayUrl;
+                        PlayerPrefs.SetString(RelayUrlPrefKey, saved);
+                    }
+                    PlayerPrefs.SetInt(RelayUrlVerPrefKey, CurrentRelayDefaultVer);
+                    PlayerPrefs.Save();
+                }
+                return string.IsNullOrWhiteSpace(saved) ? DefaultRelayUrl : saved;
+            }
             set
             {
                 string norm = OnlineRelayClient.NormalizeWsUrl(value);
                 PlayerPrefs.SetString(RelayUrlPrefKey, norm);
+                PlayerPrefs.SetInt(RelayUrlVerPrefKey, CurrentRelayDefaultVer);
                 PlayerPrefs.Save();
             }
         }

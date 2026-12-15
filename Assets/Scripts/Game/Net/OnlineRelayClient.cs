@@ -29,7 +29,7 @@ namespace AbyssGame
 
         public static string NormalizeWsUrl(string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return "ws://127.0.0.1:8787";
+            if (string.IsNullOrWhiteSpace(raw)) return LanRoomBridge.DefaultRelayUrl;
             string s = raw.Trim();
             if (s.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
                 s = "wss://" + s.Substring(8);
