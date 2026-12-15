@@ -60,7 +60,7 @@ namespace AbyssGame
     /// </summary>
     public class GameAutoUpdater : MonoBehaviour
     {
-        public const string CurrentVersion = "1.0.0";
+        public const string CurrentVersion = "1.0.1";
         public const string RepoOwner = "ADINEBAN";
         public const string RepoName = "Abyssal_Dungeon_3D";
         public const string ManifestUrl = "https://github.com/ADINEBAN/Abyssal_Dungeon_3D/releases/latest/download/version.json";

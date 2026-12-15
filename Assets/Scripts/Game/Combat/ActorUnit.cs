@@ -64,6 +64,7 @@ namespace AbyssGame
         public WeaponRigController WeaponRig;
         public bool IsDead;
         public bool IsDowned;
+        public bool IsNetworkMirrored;
         public float ReviveProgress;
         public bool IsInvincible;
         public bool InBearForm;
@@ -115,6 +116,8 @@ namespace AbyssGame
         private Vector3 _velocity;
         private Transform _hpBarFill;
         private Transform _hpBarRoot;
+        private Transform _overheadHeadBone;
+        private float _overheadBaseY = 2.15f;
         private TextMesh _nameLabel;
 
         // Events
@@ -186,6 +189,7 @@ namespace AbyssGame
             VisualBaseScale = VisualBaseScaleVec.x;
             WeaponRig = MainVisual.GetComponent<WeaponRigController>();
             RefreshWeaponTrailsCache();
+            RefreshOverheadHeadBone();
             if (_motionPolisher != null) _motionPolisher.Bind(this);
         }
 
@@ -530,6 +534,45 @@ namespace AbyssGame
             if (shRend != null) shRend.sortingOrder = 15;
         }
 
+        private void RefreshOverheadHeadBone()
+        {
+            _overheadHeadBone = null;
+            if (MainVisual == null) return;
+            if (Anim != null && Anim.isHuman)
+                _overheadHeadBone = Anim.GetBoneTransform(HumanBodyBones.Head);
+            if (_overheadHeadBone != null) return;
+
+            var all = MainVisual.GetComponentsInChildren<Transform>(true);
+            for (int i = 0; i < all.Length; i++)
+            {
+                string n = all[i].name;
+                if (string.Equals(n, "Bip001 Head", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(n, "HP_Head", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(n, "Head", StringComparison.OrdinalIgnoreCase))
+                {
+                    _overheadHeadBone = all[i];
+                    return;
+                }
+            }
+            for (int i = 0; i < all.Length; i++)
+            {
+                if (all[i].name.IndexOf("Head", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    _overheadHeadBone = all[i];
+                    return;
+                }
+            }
+        }
+
+        private void AttachOverheadFollower(GameObject root, float yOffset)
+        {
+            _overheadBaseY = yOffset;
+            RefreshOverheadHeadBone();
+            var follower = root.GetComponent<OverheadNameplateFollower>();
+            if (follower == null) follower = root.AddComponent<OverheadNameplateFollower>();
+            follower.Bind(this);
+        }
+
         private void BuildLocalOverheadNameplate(float yOffset)
         {
             var root = new GameObject("OverheadBar");
@@ -538,6 +581,7 @@ namespace AbyssGame
             _hpBarRoot = root.transform;
             _hpBarFill = null;
             SetupOverheadNameLabel(root.transform, 0.04f, isAlly: true, isHumanPlayer: true);
+            AttachOverheadFollower(root, yOffset);
         }
 
         private void BuildOverheadBar(Color fillColor, float yOffset)
@@ -546,6 +590,7 @@ namespace AbyssGame
             root.transform.SetParent(transform, false);
             root.transform.localPosition = new Vector3(0f, yOffset, 0f);
             _hpBarRoot = root.transform;
+            AttachOverheadFollower(root, yOffset);
 
             bool isAlly = Team == Team.Hero;
             bool isHumanTeammate = isAlly && PartySlotIndex >= 0 && PartySlotIndex < 4
@@ -700,7 +745,7 @@ namespace AbyssGame
                 }
             }
 
-            if (Controller != null && Controller.enabled && !IsDead)
+            if (Controller != null && Controller.enabled && !IsDead && !IsNetworkMirrored)
             {
                 bool groundedNow = (Controller.isGrounded || transform.position.y <= 0.05f) && _velocity.y <= 0.05f;
                 if (groundedNow)
@@ -741,6 +786,11 @@ namespace AbyssGame
             else
             {
                 _pendingPlanarMove = Vector3.zero;
+                if (IsNetworkMirrored)
+                {
+                    _knockbackVel = Vector3.zero;
+                    _lungeVel = Vector3.zero;
+                }
             }
 
             if (_swingAnimTimer > 0f)
@@ -756,21 +806,44 @@ namespace AbyssGame
             {
                 MainVisual.transform.localRotation = Quaternion.identity;
             }
+        }
 
-            if (_hpBarRoot != null)
+        internal void SyncOverheadNameplatePostCamera()
+        {
+            if (_hpBarRoot == null) return;
+
+            if (!InBearForm && _overheadHeadBone != null && _overheadHeadBone.gameObject.activeInHierarchy)
             {
-                Camera cam = Camera.main;
-                if (cam != null) _hpBarRoot.rotation = cam.transform.rotation;
-                if (_hpBarFill != null)
-                    _hpBarFill.localScale = new Vector3(Mathf.Clamp01(Hp / Mathf.Max(1f, MaxHp)), 1f, 1f);
-                string finalLabel = IsDowned
-                    ? $"{DisplayName} [GỤC - Đứng gần cứu {(int)(ReviveProgress * 100)}%]"
-                    : DisplayName;
-                if (_nameLabel != null && _nameLabel.text != finalLabel)
-                    _nameLabel.text = finalLabel;
-                if (_nameShadowLabel != null && _nameShadowLabel.text != finalLabel)
-                    _nameShadowLabel.text = finalLabel;
+                Vector3 hp = _overheadHeadBone.position;
+                float targetY;
+                if (IsDead || IsDowned)
+                    targetY = hp.y + 0.52f;
+                else if (Team == Team.Hero)
+                    targetY = Mathf.Max(transform.position.y + 1.92f, hp.y + 0.44f);
+                else
+                    targetY = Mathf.Max(transform.position.y + _overheadBaseY * 0.72f, hp.y + 0.46f);
+
+                _hpBarRoot.position = new Vector3(hp.x, targetY, hp.z);
             }
+            else
+            {
+                _hpBarRoot.position = transform.position + Vector3.up * _overheadBaseY;
+            }
+
+            Camera cam = Camera.main;
+            if (cam != null)
+                _hpBarRoot.rotation = cam.transform.rotation;
+
+            if (_hpBarFill != null)
+                _hpBarFill.localScale = new Vector3(Mathf.Clamp01(Hp / Mathf.Max(1f, MaxHp)), 1f, 1f);
+
+            string finalLabel = IsDowned
+                ? $"{DisplayName} [GỤC - Đứng gần cứu {(int)(ReviveProgress * 100)}%]"
+                : DisplayName;
+            if (_nameLabel != null && _nameLabel.text != finalLabel)
+                _nameLabel.text = finalLabel;
+            if (_nameShadowLabel != null && _nameShadowLabel.text != finalLabel)
+                _nameShadowLabel.text = finalLabel;
         }
 
         public bool IsCrowdControlled()
@@ -2458,6 +2531,28 @@ namespace AbyssGame
                     }
                 }
             }
+        }
+    }
+
+    /// <summary>
+    /// Runs strictly AFTER Animator, CharacterMotionPolisher (40), and OrbitCamera3D (100)
+    /// so every Hero/Enemy overhead nameplate stays rigidly locked right above the Head bone
+    /// with zero movement detachment and zero 1-frame camera billboard lag.
+    /// </summary>
+    [DefaultExecutionOrder(120)]
+    public class OverheadNameplateFollower : MonoBehaviour
+    {
+        private ActorUnit _owner;
+
+        public void Bind(ActorUnit owner)
+        {
+            _owner = owner;
+        }
+
+        private void LateUpdate()
+        {
+            if (_owner == null) return;
+            _owner.SyncOverheadNameplatePostCamera();
         }
     }
 }

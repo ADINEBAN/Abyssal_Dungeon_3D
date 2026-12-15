@@ -23,9 +23,15 @@ namespace AbyssGame
         private void Awake()
         {
             _unit = GetComponent<ActorUnit>();
+            if (_unit != null) _unit.IsNetworkMirrored = true;
             _enemyProc = GetComponentInChildren<EnemyProceduralAnimator>();
             _targetPos = transform.position;
             _targetYaw = transform.eulerAngles.y;
+        }
+
+        private void OnDestroy()
+        {
+            if (_unit != null) _unit.IsNetworkMirrored = false;
         }
 
         public void SetTargetState(Vector3 pos, float yaw, float moveSpeed, bool snapIfFar = true)

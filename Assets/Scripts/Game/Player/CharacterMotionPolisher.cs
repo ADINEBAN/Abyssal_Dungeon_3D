@@ -53,6 +53,7 @@ namespace AbyssGame
         private bool _rightWasAdvancing;
         private Transform _leftFootBone;
         private Transform _rightFootBone;
+        private Transform _animRootNode;
         private readonly HeroLowerBodyPoseRig _lowerBodyRig = new HeroLowerBodyPoseRig();
         private bool _jumpAirActive;
         private float _jumpTuckWeight;
@@ -77,6 +78,7 @@ namespace AbyssGame
             _cachedAnim = _unit != null ? _unit.Anim : null;
             _leftFootBone = null;
             _rightFootBone = null;
+            _animRootNode = null;
 
             if (_cachedAnim != null && _cachedAnim.isHuman)
             {
@@ -86,6 +88,7 @@ namespace AbyssGame
 
             if (_unit != null && _unit.MainVisual != null)
             {
+                _animRootNode = FindShallowChild(_unit.MainVisual.transform, "Root");
                 _lowerBodyRig.Bind(_unit.MainVisual.transform, _cachedAnim);
                 if (_leftFootBone == null) _leftFootBone = _lowerBodyRig.LeftFoot;
                 if (_rightFootBone == null) _rightFootBone = _lowerBodyRig.RightFoot;
@@ -350,9 +353,17 @@ namespace AbyssGame
                 _boneStrideInitialized = false;
             }
 
-            // 3. Secondary Visual Polish on MainVisual (Turn Bank, Sprint Forward Lean, Landing Squash, Hit Flinch)
+            // 3. Secondary Visual Polish on MainVisual (Anti-Root-Drift Lock, Turn Bank, Sprint Forward Lean, Landing Squash, Hit Flinch)
             if (_unit.MainVisual != null && !_unit.InBearForm)
             {
+                // Hard-lock Generic skeleton Root node XZ to (0, y, 0) so no Walk/Run/Cast clip can ever drift forward and snap back
+                if (_unit.Team == Team.Hero && _animRootNode != null)
+                {
+                    Vector3 rlp = _animRootNode.localPosition;
+                    if (Mathf.Abs(rlp.x) > 0.0001f || Mathf.Abs(rlp.z) > 0.0001f)
+                        _animRootNode.localPosition = new Vector3(0f, rlp.y, 0f);
+                }
+
                 float curYaw = transform.eulerAngles.y;
                 float yawVel = Mathf.DeltaAngle(_prevYaw, curYaw) / dt;
                 _prevYaw = curYaw;
@@ -530,6 +541,26 @@ namespace AbyssGame
             }
 
             return FootstepSurface.Stone;
+        }
+
+        private static Transform FindShallowChild(Transform root, string targetName)
+        {
+            if (root == null) return null;
+            Transform direct = root.Find(targetName);
+            if (direct != null) return direct;
+            var all = root.GetComponentsInChildren<Transform>(true);
+            Transform best = null;
+            int bestDepth = int.MaxValue;
+            for (int i = 0; i < all.Length; i++)
+            {
+                Transform t = all[i];
+                if (t == root || !string.Equals(t.name, targetName, System.StringComparison.OrdinalIgnoreCase)) continue;
+                int d = 0;
+                Transform cur = t;
+                while (cur != null && cur != root && d < 16) { cur = cur.parent; d++; }
+                if (d < bestDepth) { bestDepth = d; best = t; }
+            }
+            return best;
         }
 
         private static bool MatchesAny(string a, string b, string c, params string[] keywords)
@@ -994,16 +1025,24 @@ namespace AbyssGame
         private static readonly int HashLobbyShowcase = Animator.StringToHash("LobbyShowcase");
 
         private Animator _anim;
+        private Transform _animRootNode;
         private readonly HeroLowerBodyPoseRig _rig = new HeroLowerBodyPoseRig();
 
         public void Bind(Animator anim)
         {
             _anim = anim;
+            _animRootNode = transform.Find("Root");
             _rig.Bind(transform, anim);
         }
 
         private void LateUpdate()
         {
+            if (_animRootNode != null)
+            {
+                Vector3 rlp = _animRootNode.localPosition;
+                if (Mathf.Abs(rlp.x) > 0.0001f || Mathf.Abs(rlp.z) > 0.0001f)
+                    _animRootNode.localPosition = new Vector3(0f, rlp.y, 0f);
+            }
             if (_anim == null) _anim = GetComponentInChildren<Animator>();
             if (_anim == null || !_rig.IsBound) return;
 
