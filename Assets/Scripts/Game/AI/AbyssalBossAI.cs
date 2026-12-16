@@ -34,11 +34,21 @@ namespace AbyssGame
         private void Awake()
         {
             _self = GetComponent<ActorUnit>();
-            ActiveBoss = this;
             if (_self != null)
             {
                 _self.OnKilled += HandleBossDefeated;
             }
+        }
+
+        private void OnEnable()
+        {
+            if (Application.isPlaying)
+                ActiveBoss = this;
+        }
+
+        private void OnDisable()
+        {
+            if (ActiveBoss == this) ActiveBoss = null;
         }
 
         private void OnDestroy()

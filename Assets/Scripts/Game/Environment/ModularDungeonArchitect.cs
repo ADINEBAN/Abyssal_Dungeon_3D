@@ -4,34 +4,6 @@ using AbyssalDungeon.VFX;
 namespace AbyssGame
 {
     /// <summary>
-    /// Subtle Perlin-noise flicker for wall torches and braziers (zero GC allocation).
-    /// </summary>
-    public class TorchFlickerBehaviour : MonoBehaviour
-    {
-        public Light TargetLight;
-        public float BaseIntensity = 2.0f;
-        public float FlickerAmplitude = 0.32f;
-        public float FlickerSpeed = 6.5f;
-        private float _seed;
-        private Vector3 _baseLocalPos;
-
-        private void Awake()
-        {
-            _seed = Random.Range(0f, 100f);
-            _baseLocalPos = transform.localPosition;
-        }
-
-        private void Update()
-        {
-            if (TargetLight == null) return;
-            float t = Time.time * FlickerSpeed;
-            float n = Mathf.PerlinNoise(_seed, t) * 2f - 1f;
-            TargetLight.intensity = BaseIntensity + n * FlickerAmplitude;
-            transform.localPosition = _baseLocalPos + new Vector3(n * 0.025f, Mathf.Abs(n) * 0.03f, 0f);
-        }
-    }
-
-    /// <summary>
     /// Modular 3D Ancient Gothic Cathedral Environment Builder assembling modular ashlar walls,
     /// high ribbed ogive vaults (zero camera obstruction!), warm torch vs cool arcane lighting,
     /// lightweight URP volumetric light shafts, Fallen Angel & Guardian statues, stone coffins,
@@ -1121,6 +1093,57 @@ namespace AbyssGame
             }
         }
 
+        private static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        public static void AttachRuntimeAmbientVfxForPrebakedRoom(Transform roomRoot, Vector3 center, float width, float length, DungeonBiome biome)
+        {
+            if (!Application.isPlaying || roomRoot == null) return;
+            if (roomRoot.Find("EnvironmentVfx") != null) return;
+            AttachRoomAmbientVfx(roomRoot, center, width, length, biome, BiomeAtmosphereLibrary.Get(biome));
+        }
+
+        public static void AttachRuntimeStageAmbientVfx(Transform stageRoot, Vector3 focusCenter)
+        {
+            if (!Application.isPlaying || stageRoot == null) return;
+            var mgr = VFXManager.EnsureInstance();
+            if (mgr == null) return;
+            Color darkMist = new Color(0.16f, 0.18f, 0.28f, 0.42f);
+            mgr.SpawnLoopingVFX(VFXType.Env_GroundFog, stageRoot, focusCenter + new Vector3(-2.6f, 0.12f, 2.2f), Quaternion.identity, darkMist, 0.85f);
+            mgr.SpawnLoopingVFX(VFXType.Env_GroundFog, stageRoot, focusCenter + new Vector3(2.6f, 0.12f, 2.2f), Quaternion.identity, darkMist, 0.85f);
+            mgr.SpawnLoopingVFX(VFXType.Env_FloatingEmbers, stageRoot, focusCenter + new Vector3(0f, 1.3f, 1.2f), Quaternion.identity, new Color(1f, 0.62f, 0.22f, 0.9f), 0.85f);
+        }
+
+        public static void AttachRuntimeLightFixtureVfx(Transform root)
+        {
+            if (!Application.isPlaying || root == null) return;
+            var mgr = VFXManager.EnsureInstance();
+            if (mgr == null) return;
+            var flickers = root.GetComponentsInChildren<TorchFlickerBehaviour>(true);
+            for (int i = 0; i < flickers.Length; i++)
+            {
+                var fl = flickers[i];
+                if (fl == null || fl.transform.parent == null) continue;
+                Transform holder = fl.transform.parent;
+                Color col = fl.TargetLight != null ? fl.TargetLight.color : new Color(1.0f, 0.58f, 0.22f);
+                if (holder.name == "FireBrazier")
+                {
+                    mgr.SpawnLoopingVFX(VFXType.Env_BrazierFire, holder, new Vector3(0f, 1.15f, 0f), Quaternion.identity, col, 0.92f);
+                    mgr.SpawnLoopingVFX(VFXType.Env_BlackFireSmoke, holder, new Vector3(0f, 1.55f, 0f), Quaternion.identity, null, 0.85f);
+                    mgr.SpawnLoopingVFX(VFXType.Env_RisingEmbers, holder, new Vector3(0f, 1.32f, 0f), Quaternion.identity, col, 0.85f);
+                }
+                else if (holder.name == "WallTorchSconce")
+                {
+                    mgr.SpawnLoopingVFX(VFXType.Env_TorchFire, holder, new Vector3(0f, 0.58f, 0.40f), Quaternion.identity, col, 0.85f);
+                    mgr.SpawnLoopingVFX(VFXType.Env_TorchSmoke, holder, new Vector3(0f, 0.84f, 0.40f), Quaternion.identity, null, 0.85f);
+                }
+            }
+        }
+
         public static GameObject BuildWoodenPlankDeck(Transform parent, string name, Vector3 centerPos, float width, float length)
         {
             var deck = new GameObject("WoodFloor_" + name);
@@ -1147,7 +1170,7 @@ namespace AbyssGame
                 plank.transform.SetParent(deck.transform, false);
                 plank.transform.localPosition = new Vector3(0f, 0.011f, lz);
                 plank.transform.localScale = new Vector3(width - 0.14f, 0.022f * shade, plankLenZ);
-                Object.Destroy(plank.GetComponent<Collider>());
+                SafeDestroy(plank.GetComponent<Collider>());
                 var mr = plank.GetComponent<MeshRenderer>();
                 mr.sharedMaterial = woodMat;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1161,7 +1184,7 @@ namespace AbyssGame
                 rail.transform.SetParent(deck.transform, false);
                 rail.transform.localPosition = new Vector3(s * (width * 0.5f - 0.06f), 0.014f, 0f);
                 rail.transform.localScale = new Vector3(0.12f, 0.028f, length);
-                Object.Destroy(rail.GetComponent<Collider>());
+                SafeDestroy(rail.GetComponent<Collider>());
                 var mr = rail.GetComponent<MeshRenderer>();
                 mr.sharedMaterial = ironMat;
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1187,7 +1210,7 @@ namespace AbyssGame
             plate.transform.SetParent(deck.transform, false);
             plate.transform.localPosition = new Vector3(0f, 0.011f, 0f);
             plate.transform.localScale = new Vector3(width, 0.022f, length);
-            Object.Destroy(plate.GetComponent<Collider>());
+            SafeDestroy(plate.GetComponent<Collider>());
             var mr = plate.GetComponent<MeshRenderer>();
             mr.sharedMaterial = ironMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

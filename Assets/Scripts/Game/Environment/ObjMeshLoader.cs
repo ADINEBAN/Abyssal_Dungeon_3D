@@ -14,6 +14,7 @@ namespace AbyssGame
     {
         private static readonly Dictionary<string, Mesh> _meshCache = new Dictionary<string, Mesh>(StringComparer.Ordinal);
         private static readonly Dictionary<string, GameObject> _prefabCache = new Dictionary<string, GameObject>(StringComparer.Ordinal);
+        private static readonly Dictionary<string, Material> _editorTintedMatCache = new Dictionary<string, Material>(StringComparer.Ordinal);
         private static readonly MaterialPropertyBlock _mpb = new MaterialPropertyBlock();
         private static Mesh _quadMesh;
         private static Mesh _gothicBrickWallInfillMesh;
@@ -98,7 +99,18 @@ namespace AbyssGame
 
             if (prefab != null)
             {
+#if UNITY_EDITOR
+                if (!Application.isPlaying)
+                {
+                    root = (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(prefab, parent);
+                }
+                else
+                {
+                    root = UnityEngine.Object.Instantiate(prefab, parent, false);
+                }
+#else
                 root = UnityEngine.Object.Instantiate(prefab, parent, false);
+#endif
                 root.name = cleanBase;
                 root.transform.localPosition = localPos;
                 root.transform.localRotation = localRot;
@@ -165,14 +177,34 @@ namespace AbyssGame
                             Color callerCol = material.HasProperty("_BaseColor") ? material.GetColor("_BaseColor") : material.color;
                             Color tinted = Color.Lerp(Color.white, callerCol, 0.35f);
                             tinted.a = 1f;
-                            _mpb.Clear();
-                            _mpb.SetColor("_BaseColor", tinted);
-                            _mpb.SetColor("_Color", tinted);
-                            if (material.IsKeywordEnabled("_EMISSION") && material.HasProperty("_EmissionColor"))
+                            if (!Application.isPlaying && existing != null)
                             {
-                                _mpb.SetColor("_EmissionColor", material.GetColor("_EmissionColor") * 0.45f);
+                                string tKey = existing.name + "_" + ColorUtility.ToHtmlStringRGB(tinted);
+                                if (!_editorTintedMatCache.TryGetValue(tKey, out var clonedMat) || clonedMat == null)
+                                {
+                                    clonedMat = new Material(existing) { name = "M_BakedTint_" + tKey };
+                                    if (clonedMat.HasProperty("_BaseColor")) clonedMat.SetColor("_BaseColor", tinted);
+                                    clonedMat.color = tinted;
+                                    if (material.IsKeywordEnabled("_EMISSION") && material.HasProperty("_EmissionColor") && clonedMat.HasProperty("_EmissionColor"))
+                                    {
+                                        clonedMat.EnableKeyword("_EMISSION");
+                                        clonedMat.SetColor("_EmissionColor", material.GetColor("_EmissionColor") * 0.45f);
+                                    }
+                                    _editorTintedMatCache[tKey] = clonedMat;
+                                }
+                                r.sharedMaterial = clonedMat;
                             }
-                            r.SetPropertyBlock(_mpb);
+                            else
+                            {
+                                _mpb.Clear();
+                                _mpb.SetColor("_BaseColor", tinted);
+                                _mpb.SetColor("_Color", tinted);
+                                if (material.IsKeywordEnabled("_EMISSION") && material.HasProperty("_EmissionColor"))
+                                {
+                                    _mpb.SetColor("_EmissionColor", material.GetColor("_EmissionColor") * 0.45f);
+                                }
+                                r.SetPropertyBlock(_mpb);
+                            }
                         }
                     }
 

@@ -22,6 +22,10 @@ namespace AbyssGame
     public class SceneBootstrap : MonoBehaviour
     {
         public AbyssSceneKind SceneKind = AbyssSceneKind.AutoDetect;
+        [Tooltip("When true, binds directly to pre-baked Edit-Mode GameObjects in this scene instead of spawning duplicates at runtime.")]
+        public bool UsePrebakedSceneObjects = false;
+        [SerializeField] public GameObject PrebakedSceneRoot;
+
         private static string _pendingVirtualScene;
         private GameObject _activeRoot;
 
@@ -72,7 +76,70 @@ namespace AbyssGame
         {
             Time.timeScale = 1f;
 
-            // Clean previous virtual root if switching inside a fallback single scene
+            // Pre-baked Edit-Mode path: bind directly to scene objects without destroying or spawning duplicates
+            bool canUsePrebaked = UsePrebakedSceneObjects
+                                  && PrebakedSceneRoot != null
+                                  && string.Equals(sceneName, ResolveSceneName(), System.StringComparison.Ordinal);
+
+            if (canUsePrebaked)
+            {
+                _activeRoot = PrebakedSceneRoot;
+                EnsureCameraAndLight();
+                _ = GameSession.I;
+                _ = GameAudio.I;
+                _ = GraphicsManager.Instance;
+
+                var orbitPre = Camera.main != null ? Camera.main.GetComponent<OrbitCamera3D>() : null;
+                if (orbitPre != null)
+                {
+                    if (sceneName != "Dungeon" && sceneName != "Town" && sceneName != "VisualShowcase")
+                    {
+                        orbitPre.enabled = false;
+                        Cursor.lockState = CursorLockMode.None;
+                        Cursor.visible = true;
+                    }
+                    else if (sceneName == "Dungeon" || sceneName == "Town")
+                    {
+                        orbitPre.enabled = true;
+                    }
+                }
+
+                AbyssalPostProcessing.EnsureGlobalVolumeAndCameraSetup(_activeRoot.transform);
+                if (sceneName != "Dungeon" && sceneName != "VisualShowcase" && sceneName != "Town")
+                    GameAudio.I.PlayAmbience("amb_forgotten_temple");
+
+                switch (sceneName)
+                {
+                    case "Lobby":
+                        _activeRoot.GetComponent<LobbySceneView>()?.BindPrebaked();
+                        break;
+                    case "ClassSelection":
+                        _activeRoot.GetComponent<ClassSelectSceneView>()?.BindPrebaked();
+                        break;
+                    case "Dungeon":
+                        _activeRoot.GetComponent<DungeonWorldBuilder>()?.BindPrebakedAndStart();
+                        _activeRoot.GetComponent<DungeonHUDView>()?.BindPrebaked();
+                        break;
+                    case "EndGame":
+                        _activeRoot.GetComponent<EndGameSceneView>()?.BindPrebaked();
+                        break;
+                    case "Town":
+                        _activeRoot.GetComponent<TownSceneBuilder>()?.BindPrebaked();
+                        break;
+                    case "VisualShowcase":
+                        _activeRoot.GetComponent<VisualShowcaseSceneView>()?.BindPrebaked();
+                        break;
+                    default:
+                        _activeRoot.GetComponent<MainMenuSceneView>()?.BindPrebaked();
+                        break;
+                }
+
+                if (GraphicsManager.Instance != null)
+                    GraphicsManager.Instance.ApplyActivePresetToCurrentScene();
+                return;
+            }
+
+            // Legacy runtime fallback path (used only when switching virtually or in unbaked scenes)
             if (_activeRoot != null) Destroy(_activeRoot);
 
             // Clean any lingering Canvas / stray units when virtual-switching

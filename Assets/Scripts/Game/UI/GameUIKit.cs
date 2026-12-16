@@ -102,11 +102,37 @@ namespace AbyssGame
         // =====================================================================
         // SPRITE & ICON LOADER (With Runtime 9-Slice Support)
         // =====================================================================
+        public static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying) UnityEngine.Object.Destroy(obj);
+            else UnityEngine.Object.DestroyImmediate(obj);
+        }
+
+        public static void RebindButton(Button btn, Action onClick)
+        {
+            if (btn == null) return;
+            btn.onClick.RemoveAllListeners();
+            btn.onClick.AddListener(() =>
+            {
+                if (Application.isPlaying) GameAudio.I?.PlaySfx(GameSfx.Click, 0.6f);
+                onClick?.Invoke();
+            });
+        }
+
         public static Sprite LoadSlicedSprite(string resourcePath, Vector4 border)
         {
             string key = resourcePath + ":" + border;
             if (_spriteCache.TryGetValue(key, out Sprite cached) && cached != null)
                 return cached;
+
+            // Prefer persistent Sprite asset imported in Resources (preserves 9-slice border & serializes cleanly in Edit Mode)
+            Sprite direct = Resources.Load<Sprite>(resourcePath);
+            if (direct != null)
+            {
+                _spriteCache[key] = direct;
+                return direct;
+            }
 
             Texture2D tex = Resources.Load<Texture2D>(resourcePath);
             if (tex != null)
@@ -121,13 +147,6 @@ namespace AbyssGame
                     border);
                 _spriteCache[key] = sp;
                 return sp;
-            }
-
-            Sprite direct = Resources.Load<Sprite>(resourcePath);
-            if (direct != null)
-            {
-                _spriteCache[key] = direct;
-                return direct;
             }
             return null;
         }
@@ -713,9 +732,26 @@ namespace AbyssGame
 
             MakeStyledButton("CloseBtn", modal.transform, "ĐÓNG [ESC / I]", 15, UIButtonStyle.Danger,
                 new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-196f, -60f), new Vector2(-24f, -16f),
-                () => modal.gameObject.SetActive(false));
+                null);
 
-            var bodyRoot = MakeRect("Body", modal.transform, Vector2.zero, Vector2.one, new Vector2(20f, 18f), new Vector2(-20f, -76f));
+            MakeRect("Body", modal.transform, Vector2.zero, Vector2.one, new Vector2(20f, 18f), new Vector2(-20f, -76f));
+
+            BindCharacterSheetModal(modal.gameObject, getHero, onChanged);
+            modal.gameObject.SetActive(false);
+            return modal.gameObject;
+        }
+
+        public static GameObject BindCharacterSheetModal(GameObject modalGo, Func<ActorUnit> getHero, Action onChanged)
+        {
+            if (modalGo == null) return null;
+            var closeBtn = modalGo.transform.Find("CloseBtn")?.GetComponent<Button>();
+            RebindButton(closeBtn, () =>
+            {
+                modalGo.SetActive(false);
+                onChanged?.Invoke();
+            });
+            var bodyRoot = modalGo.transform.Find("Body") as RectTransform;
+            if (bodyRoot == null) return modalGo;
 
             int activeBagFilter = -1; // -1 = All, 0 = Weapon, 1 = Armor/Helm, 2 = Ring/Amulet
             EquipItem inspectedItem = null;
@@ -725,9 +761,9 @@ namespace AbyssGame
             rebuild = () =>
             {
                 for (int i = bodyRoot.childCount - 1; i >= 0; i--)
-                    UnityEngine.Object.Destroy(bodyRoot.GetChild(i).gameObject);
+                    SafeDestroy(bodyRoot.GetChild(i).gameObject);
 
-                var p = GameSession.I.Profile;
+                var p = GameSession.SafeProfile;
                 ClassDef cls = GameDB.GetClass(p.selectedClass);
                 ActorUnit hero = getHero?.Invoke();
                 Color buildAccent = ClassSpecializationSystem.GetBuildAccentColor(p.selectedClass, p.selectedBuild, cls.color);
@@ -1150,8 +1186,9 @@ namespace AbyssGame
             };
 
             rebuild();
-            modal.gameObject.SetActive(false);
-            return modal.gameObject;
+            var hook = modalGo.GetComponent<ModalRefreshOnEnable>() ?? modalGo.AddComponent<ModalRefreshOnEnable>();
+            hook.OnOpened = rebuild;
+            return modalGo;
         }
 
         public static GameObject BuildSettingsModal(Transform canvasRoot, bool includeResetSave = false)
@@ -1169,7 +1206,22 @@ namespace AbyssGame
             MakeGothicDivider("SetDiv", img.transform,
                 new Vector2(0.025f, 1f), new Vector2(0.975f, 1f), new Vector2(0f, -72f), new Vector2(0f, -54f));
 
-            var content = MakeRect("SettingsContent", img.transform, Vector2.zero, Vector2.one, new Vector2(24f, 82f), new Vector2(-24f, -74f));
+            MakeRect("SettingsContent", img.transform, Vector2.zero, Vector2.one, new Vector2(24f, 82f), new Vector2(-24f, -74f));
+
+            MakeStyledButton("Close", img.transform, "LƯU & ĐÓNG CỔ ĐÀI", 15, UIButtonStyle.Primary,
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-160f, 16f), new Vector2(160f, 64f),
+                null, GetIcon("check_seal"));
+
+            BindSettingsModal(modal, includeResetSave);
+            modal.SetActive(false);
+            return modal;
+        }
+
+        public static GameObject BindSettingsModal(GameObject modal, bool includeResetSave = false)
+        {
+            if (modal == null) return null;
+            var content = modal.transform.Find("SettingsContent") as RectTransform;
+            if (content == null) return modal;
 
             Text telemetryTxt = null;
             Action rebuildUI = null;
@@ -1190,9 +1242,9 @@ namespace AbyssGame
             rebuildUI = () =>
             {
                 for (int i = content.childCount - 1; i >= 0; i--)
-                    UnityEngine.Object.Destroy(content.GetChild(i).gameObject);
+                    SafeDestroy(content.GetChild(i).gameObject);
 
-                var gm = GraphicsManager.Instance;
+                var gm = Application.isPlaying ? GraphicsManager.Instance : null;
                 var hw = gm != null ? gm.HardwareReport : GraphicsDetector.AnalyzeHardware();
                 var s = gm != null && gm.SettingsData != null ? gm.SettingsData : new UserGraphicsSettingsData();
                 var curTier = gm != null ? gm.CurrentTier : hw.staticRecommendedTier;
@@ -1397,7 +1449,7 @@ namespace AbyssGame
                     });
 
                 // 4. Bottom Action Bar: Audio Volume + Apply + Defaults (+ Optional Reset Save)
-                var p = GameSession.I != null ? GameSession.I.Profile : null;
+                var p = GameSession.SafeProfile;
                 float curVol = p != null ? p.masterVol : 0.8f;
                 Text volLbl = MakeText("VolLbl", content, $"Âm lượng: <color=#EBCC82>{Mathf.RoundToInt(curVol * 100)}%</color>",
                     14, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
@@ -1452,53 +1504,20 @@ namespace AbyssGame
 
             rebuildUI();
 
-            var updater = modal.AddComponent<SettingsModalTelemetryBehaviour>();
+            var updater = modal.GetComponent<SettingsModalTelemetryBehaviour>() ?? modal.AddComponent<SettingsModalTelemetryBehaviour>();
             updater.GetTelemetryText = () => telemetryTxt;
 
-            MakeStyledButton("Close", img.transform, "LƯU & ĐÓNG CỔ ĐÀI", 15, UIButtonStyle.Primary,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-160f, 16f), new Vector2(160f, 64f),
-                () =>
-                {
-                    GraphicsManager.Instance?.ApplyAndSave();
-                    modal.SetActive(false);
-                }, GetIcon("check_seal"));
+            var hook = modal.GetComponent<ModalRefreshOnEnable>() ?? modal.AddComponent<ModalRefreshOnEnable>();
+            hook.OnOpened = rebuildUI;
 
-            modal.SetActive(false);
-            return modal;
-        }
-
-        private class SettingsModalTelemetryBehaviour : MonoBehaviour
-        {
-            public Func<Text> GetTelemetryText;
-            private float _timer;
-
-            private void Update()
+            var closeBtn = modal.transform.Find("Close")?.GetComponent<Button>();
+            RebindButton(closeBtn, () =>
             {
-                _timer -= Time.unscaledDeltaTime;
-                if (_timer > 0f) return;
-                _timer = 0.35f;
+                if (Application.isPlaying) GraphicsManager.Instance?.ApplyAndSave();
+                modal.SetActive(false);
+            });
 
-                Text txt = GetTelemetryText?.Invoke();
-                var gm = GraphicsManager.Instance;
-                if (txt == null || gm == null) return;
-
-                var hw = gm.HardwareReport;
-                var pm = gm.PerfMonitor;
-                var aq = gm.AdaptiveController;
-                float fps = pm != null ? pm.SmoothedFps : (1f / Mathf.Max(0.001f, Time.unscaledDeltaTime));
-                float low1 = pm != null ? pm.OnePercentLowFps : fps;
-                float ms = pm != null ? pm.SmoothedCpuFrameTimeMs : (Time.unscaledDeltaTime * 1000f);
-                float rScale = aq != null ? aq.CurrentRenderScale : (gm.SettingsData != null ? gm.SettingsData.renderScale : 1f);
-
-                string memType = hw.isIntegratedOrSharedMemory
-                    ? $"Bộ nhớ chia sẻ ({hw.reportedVramMB} MB • An toàn ~{hw.estimatedDedicatedVramMB} MB)"
-                    : $"VRAM rời {hw.reportedVramMB} MB (RAM {hw.systemRamMB} MB)";
-
-                txt.text =
-                    $"<color=#EBCC82>KHÍ CỤ:</color> {hw.gpuName}  •  <color=#A6D68E>Khung hình: {fps:0} FPS (Thấp 1%: {low1:0} • {ms:0.1} ms) • Sắc nét: {Mathf.RoundToInt(rScale * 100)}%</color>\n" +
-                    $"• Bộ nhớ: <color=#E8D9BD>{memType}</color> • Đang dùng: <color=#E8D9BD>{(pm != null ? pm.TotalAllocatedMemoryMB : 0f):0} MB</color>\n" +
-                    $"• Trạng thái: <color=#A6D68E>{(aq != null ? aq.StatusSummary : hw.recommendationSummary)}</color>";
-            }
+            return modal;
         }
 
         // =====================================================================
@@ -1523,34 +1542,15 @@ namespace AbyssGame
             MakeGothicDivider("AccDiv", modal.transform,
                 new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -74f), new Vector2(0f, -58f));
 
-            bool registerMode = GameSession.I == null || GameSession.I.GetSavedAccountUsernames().Count == 0;
-            Button tabLogin = null;
-            Button tabReg = null;
-            Button submitBtn = null;
-            InputField userInput = null;
-            InputField passInput = null;
-            Text statusTxt = null;
-            RectTransform savedAccountsRoot = null;
-
-            Action refreshMode = null;
-
             // Mode Tabs: Đăng Nhập / Tạo Tài Khoản
-            tabLogin = MakeStyledButton("TabLogin", modal.transform, "ĐĂNG NHẬP", 14, UIButtonStyle.Secondary,
-                new Vector2(0.06f, 1f), new Vector2(0.49f, 1f), new Vector2(0f, -120f), new Vector2(0f, -82f), () =>
-                {
-                    registerMode = false;
-                    refreshMode?.Invoke();
-                });
+            MakeStyledButton("TabLogin", modal.transform, "ĐĂNG NHẬP", 14, UIButtonStyle.Secondary,
+                new Vector2(0.06f, 1f), new Vector2(0.49f, 1f), new Vector2(0f, -120f), new Vector2(0f, -82f), null);
 
-            tabReg = MakeStyledButton("TabRegister", modal.transform, "TẠO TÀI KHOẢN", 14, UIButtonStyle.Selected,
-                new Vector2(0.51f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -120f), new Vector2(0f, -82f), () =>
-                {
-                    registerMode = true;
-                    refreshMode?.Invoke();
-                });
+            MakeStyledButton("TabRegister", modal.transform, "TẠO TÀI KHOẢN", 14, UIButtonStyle.Selected,
+                new Vector2(0.51f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -120f), new Vector2(0f, -82f), null);
 
             // Saved account quick-pick strip (up to 4 existing accounts on this PC)
-            savedAccountsRoot = MakeRect("SavedAccountsRow", modal.transform,
+            MakeRect("SavedAccountsRow", modal.transform,
                 new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -158f), new Vector2(0f, -126f));
 
             // Username Field
@@ -1563,12 +1563,10 @@ namespace AbyssGame
                 Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
             var userTxt = MakeText("Text", userBox.transform, "", 15, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleLeft,
                 Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
-            userInput = userBox.gameObject.AddComponent<InputField>();
+            var userInput = userBox.gameObject.AddComponent<InputField>();
             userInput.textComponent = userTxt;
             userInput.placeholder = userPh;
             userInput.characterLimit = 18;
-            if (GameSession.I != null && GameSession.I.HasLoggedInAccount)
-                userInput.text = GameSession.I.CurrentUsername;
 
             // Password Field
             MakeText("PassLbl", modal.transform, "Mật khẩu (tối thiểu 3 ký tự):", 13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
@@ -1580,92 +1578,134 @@ namespace AbyssGame
                 Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
             var passTxt = MakeText("Text", passBox.transform, "", 15, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
                 Vector2.zero, Vector2.one, new Vector2(14f, 4f), new Vector2(-14f, -4f));
-            passInput = passBox.gameObject.AddComponent<InputField>();
+            var passInput = passBox.gameObject.AddComponent<InputField>();
             passInput.textComponent = passTxt;
             passInput.placeholder = passPh;
             passInput.contentType = InputField.ContentType.Password;
             passInput.characterLimit = 24;
 
             // Feedback Status Text
-            statusTxt = MakeText("StatusTxt", modal.transform, "", 13, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleCenter,
+            MakeText("StatusTxt", modal.transform, "", 13, FontStyle.Bold, ColGoldBright, TextAnchor.MiddleCenter,
                 new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(0f, -342f), new Vector2(0f, -310f));
 
             // Action Submit Button
-            submitBtn = MakeStyledButton("SubmitAuth", modal.transform, "TẠO TÀI KHOẢN & VÀO GAME", 15, UIButtonStyle.Primary,
-                new Vector2(0.06f, 0f), new Vector2(allowSkipClose ? 0.68f : 0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 74f), () =>
-                {
-                    if (GameSession.I == null) return;
-                    bool ok;
-                    string msg;
-                    if (registerMode)
-                        ok = GameSession.I.RegisterAccount(userInput.text, passInput.text, out msg);
-                    else
-                        ok = GameSession.I.LoginAccount(userInput.text, passInput.text, out msg);
-
-                    statusTxt.color = ok ? new Color(0.65f, 0.90f, 0.62f) : new Color(0.95f, 0.42f, 0.36f);
-                    statusTxt.text = msg;
-                    if (ok)
-                    {
-                        GameAudio.I?.PlaySfx(GameSfx.LevelUp, 0.75f);
-                        passInput.text = "";
-                        dimRt.gameObject.SetActive(false);
-                        onAuthSuccess?.Invoke();
-                    }
-                }, GetIcon("check_seal"));
+            MakeStyledButton("SubmitAuth", modal.transform, "TẠO TÀI KHOẢN & VÀO GAME", 15, UIButtonStyle.Primary,
+                new Vector2(0.06f, 0f), new Vector2(allowSkipClose ? 0.68f : 0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 74f),
+                null, GetIcon("check_seal"));
 
             if (allowSkipClose)
             {
                 MakeStyledButton("SkipClose", modal.transform, "ĐÓNG", 14, UIButtonStyle.Secondary,
-                    new Vector2(0.70f, 0f), new Vector2(0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 74f), () =>
-                    {
-                        dimRt.gameObject.SetActive(false);
-                    });
+                    new Vector2(0.70f, 0f), new Vector2(0.94f, 0f), new Vector2(0f, 24f), new Vector2(0f, 74f), null);
             }
 
+            BindAccountModal(dimRt.gameObject, onAuthSuccess, allowSkipClose);
+            dimRt.gameObject.SetActive(false);
+            return dimRt.gameObject;
+        }
+
+        public static GameObject BindAccountModal(GameObject dimGo, Action onAuthSuccess, bool allowSkipClose = true)
+        {
+            if (dimGo == null) return null;
+            Transform modal = dimGo.transform.Find("AccountModalBox");
+            if (modal == null) return dimGo;
+
+            Button tabLogin = modal.Find("TabLogin")?.GetComponent<Button>();
+            Button tabReg = modal.Find("TabRegister")?.GetComponent<Button>();
+            Button submitBtn = modal.Find("SubmitAuth")?.GetComponent<Button>();
+            Button skipBtn = modal.Find("SkipClose")?.GetComponent<Button>();
+            InputField userInput = modal.Find("UserBox")?.GetComponent<InputField>();
+            InputField passInput = modal.Find("PassBox")?.GetComponent<InputField>();
+            Text statusTxt = modal.Find("StatusTxt")?.GetComponent<Text>();
+            RectTransform savedAccountsRoot = modal.Find("SavedAccountsRow") as RectTransform;
+
+            bool registerMode = !Application.isPlaying || GameSession.I.GetSavedAccountUsernames().Count == 0;
+            if (Application.isPlaying && userInput != null && GameSession.I.HasLoggedInAccount)
+                userInput.text = GameSession.I.CurrentUsername;
+
+            Action refreshMode = null;
             refreshMode = () =>
             {
-                SetButtonStyle(tabLogin, registerMode ? UIButtonStyle.Secondary : UIButtonStyle.Selected);
-                SetButtonStyle(tabReg, registerMode ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
-                var sLbl = submitBtn.transform.Find("Label")?.GetComponent<Text>();
+                if (tabLogin != null) SetButtonStyle(tabLogin, registerMode ? UIButtonStyle.Secondary : UIButtonStyle.Selected);
+                if (tabReg != null) SetButtonStyle(tabReg, registerMode ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
+                var sLbl = submitBtn != null ? submitBtn.transform.Find("Label")?.GetComponent<Text>() : null;
                 if (sLbl != null) sLbl.text = registerMode ? "TẠO TÀI KHOẢN & VÀO GAME" : "ĐĂNG NHẬP";
-                statusTxt.color = ColMuted;
-                statusTxt.text = registerMode
-                    ? "Tài khoản lưu riêng cấp độ, vàng & trang bị trên máy này."
-                    : "Chọn nhanh tên tài khoản đã lưu hoặc nhập bên dưới.";
-
-                // Rebuild saved account quick-pick chips
-                for (int i = savedAccountsRoot.childCount - 1; i >= 0; i--)
-                    UnityEngine.Object.Destroy(savedAccountsRoot.GetChild(i).gameObject);
-
-                var saved = GameSession.I != null ? GameSession.I.GetSavedAccountUsernames() : new List<string>();
-                if (saved.Count > 0)
+                if (statusTxt != null)
                 {
-                    int show = Mathf.Min(4, saved.Count);
-                    float step = 1f / show;
-                    for (int i = 0; i < show; i++)
-                    {
-                        string uName = saved[i];
-                        bool isCur = GameSession.I.HasLoggedInAccount && string.Equals(uName, GameSession.I.CurrentUsername, StringComparison.OrdinalIgnoreCase);
-                        MakeStyledButton("QuickAcc_" + i, savedAccountsRoot, uName, 11,
-                            isCur ? UIButtonStyle.Selected : UIButtonStyle.Tab,
-                            new Vector2(i * step + 0.01f, 0f), new Vector2((i + 1) * step - 0.01f, 1f), Vector2.zero, Vector2.zero, () =>
-                            {
-                                userInput.text = uName;
-                                registerMode = false;
-                                refreshMode();
-                            });
-                    }
+                    statusTxt.color = ColMuted;
+                    statusTxt.text = registerMode
+                        ? "Tài khoản lưu riêng cấp độ, vàng & trang bị trên máy này."
+                        : "Chọn nhanh tên tài khoản đã lưu hoặc nhập bên dưới.";
                 }
-                else
+
+                if (savedAccountsRoot != null)
                 {
-                    MakeText("NoAcc", savedAccountsRoot, "Chưa có tài khoản lưu sẵn — hãy tạo tài khoản mới!", 11, FontStyle.Italic, ColMuted, TextAnchor.MiddleCenter,
-                        Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                    for (int i = savedAccountsRoot.childCount - 1; i >= 0; i--)
+                        SafeDestroy(savedAccountsRoot.GetChild(i).gameObject);
+
+                    var saved = Application.isPlaying ? GameSession.I.GetSavedAccountUsernames() : new List<string>();
+                    if (saved.Count > 0)
+                    {
+                        int show = Mathf.Min(4, saved.Count);
+                        float step = 1f / show;
+                        for (int i = 0; i < show; i++)
+                        {
+                            string uName = saved[i];
+                            bool isCur = Application.isPlaying && GameSession.I.HasLoggedInAccount && string.Equals(uName, GameSession.I.CurrentUsername, StringComparison.OrdinalIgnoreCase);
+                            MakeStyledButton("QuickAcc_" + i, savedAccountsRoot, uName, 11,
+                                isCur ? UIButtonStyle.Selected : UIButtonStyle.Tab,
+                                new Vector2(i * step + 0.01f, 0f), new Vector2((i + 1) * step - 0.01f, 1f), Vector2.zero, Vector2.zero, () =>
+                                {
+                                    if (userInput != null) userInput.text = uName;
+                                    registerMode = false;
+                                    refreshMode();
+                                });
+                        }
+                    }
+                    else
+                    {
+                        MakeText("NoAcc", savedAccountsRoot, "Chưa có tài khoản lưu sẵn — hãy tạo tài khoản mới!", 11, FontStyle.Italic, ColMuted, TextAnchor.MiddleCenter,
+                            Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+                    }
                 }
             };
 
+            RebindButton(tabLogin, () => { registerMode = false; refreshMode(); });
+            RebindButton(tabReg, () => { registerMode = true; refreshMode(); });
+            RebindButton(submitBtn, () =>
+            {
+                if (!Application.isPlaying || GameSession.I == null || userInput == null || passInput == null) return;
+                bool ok;
+                string msg;
+                if (registerMode)
+                    ok = GameSession.I.RegisterAccount(userInput.text, passInput.text, out msg);
+                else
+                    ok = GameSession.I.LoginAccount(userInput.text, passInput.text, out msg);
+
+                if (statusTxt != null)
+                {
+                    statusTxt.color = ok ? new Color(0.65f, 0.90f, 0.62f) : new Color(0.95f, 0.42f, 0.36f);
+                    statusTxt.text = msg;
+                }
+                if (ok)
+                {
+                    GameAudio.I?.PlaySfx(GameSfx.LevelUp, 0.75f);
+                    passInput.text = "";
+                    dimGo.SetActive(false);
+                    onAuthSuccess?.Invoke();
+                }
+            });
+
+            if (skipBtn != null)
+            {
+                skipBtn.gameObject.SetActive(allowSkipClose);
+                RebindButton(skipBtn, () => dimGo.SetActive(false));
+            }
+
             refreshMode();
-            dimRt.gameObject.SetActive(false);
-            return dimRt.gameObject;
+            var hook = dimGo.GetComponent<ModalRefreshOnEnable>() ?? dimGo.AddComponent<ModalRefreshOnEnable>();
+            hook.OnOpened = refreshMode;
+            return dimGo;
         }
 
         // =====================================================================
@@ -1714,8 +1754,11 @@ namespace AbyssGame
                 _closeBtnLbl = closeBtn != null ? closeBtn.transform.Find("Label")?.GetComponent<Text>() : null;
                 _webBtn = webBtn;
 
-                GameAutoUpdater.I.OnDownloadProgress += HandleProgress;
-                GameAutoUpdater.I.OnDownloadFinished += HandleFinished;
+                if (Application.isPlaying)
+                {
+                    GameAutoUpdater.I.OnDownloadProgress += HandleProgress;
+                    GameAutoUpdater.I.OnDownloadFinished += HandleFinished;
+                }
             }
 
             public void Dispose()
@@ -1984,6 +2027,31 @@ namespace AbyssGame
 
             handle.Bind(dimRt.gameObject, titleTxt, versionBannerTxt, notesTxt, bar.fill, bar.label, statusTxt, primaryBtn, closeBtn, webBtn);
             dimRt.gameObject.SetActive(false);
+            return handle;
+        }
+
+        public static UpdateModalHandle BindUpdateModal(GameObject dimGo)
+        {
+            if (dimGo == null) return null;
+            Transform modal = dimGo.transform.Find("UpdateModalBox");
+            if (modal == null) return null;
+
+            var handle = new UpdateModalHandle();
+            var titleTxt = modal.Find("Title")?.GetComponent<Text>();
+            var versionBannerTxt = modal.Find("VerBanner/VerTxt")?.GetComponent<Text>();
+            var notesTxt = modal.Find("NotesBox/NotesTxt")?.GetComponent<Text>();
+            var barFill = modal.Find("UpdateProgressBar/Fill") as RectTransform;
+            var barLabel = modal.Find("UpdateProgressBar/Text")?.GetComponent<Text>();
+            var statusTxt = modal.Find("UpStatus")?.GetComponent<Text>();
+            var primaryBtn = modal.Find("BtnUpdateNow")?.GetComponent<Button>();
+            var webBtn = modal.Find("BtnOpenGithub")?.GetComponent<Button>();
+            var closeBtn = modal.Find("BtnCloseUpdate")?.GetComponent<Button>();
+
+            RebindButton(primaryBtn, () => handle.OnPrimaryClicked());
+            RebindButton(webBtn, () => handle.OnWebClicked());
+            RebindButton(closeBtn, () => handle.OnCloseClicked());
+
+            handle.Bind(dimGo, titleTxt, versionBannerTxt, notesTxt, barFill, barLabel, statusTxt, primaryBtn, closeBtn, webBtn);
             return handle;
         }
     }

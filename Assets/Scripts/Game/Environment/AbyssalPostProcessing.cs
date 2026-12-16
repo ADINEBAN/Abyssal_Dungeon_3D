@@ -36,7 +36,7 @@ namespace AbyssGame
             var existing = Object.FindObjectOfType<Volume>();
             if (existing != null && existing.isGlobal && existing.sharedProfile != null)
             {
-                if (GraphicsManager.Instance != null)
+                if (Application.isPlaying && GraphicsManager.Instance != null)
                     GraphicsManager.Instance.ApplyActivePresetToCurrentScene();
                 return existing;
             }
@@ -50,40 +50,50 @@ namespace AbyssGame
             volume.priority = 10f;
             volume.weight = 1f;
 
-            var profile = ScriptableObject.CreateInstance<VolumeProfile>();
-            profile.name = "AbyssalDarkFantasyProfile";
+            VolumeProfile profile = null;
+#if UNITY_EDITOR
+            profile = UnityEditor.AssetDatabase.LoadAssetAtPath<VolumeProfile>("Assets/GeneratedBakedAssets/Profiles/AbyssalDarkFantasyProfile.asset");
+#endif
+            if (profile == null)
+                profile = Resources.Load<VolumeProfile>("Profiles/AbyssalDarkFantasyProfile");
 
-            // 1. ACES Filmic Tonemapping for rich shadow rolloff & highlight retention
-            var tonemapping = profile.Add<Tonemapping>(true);
-            tonemapping.mode.Override(TonemappingMode.ACES);
+            if (profile == null)
+            {
+                profile = ScriptableObject.CreateInstance<VolumeProfile>();
+                profile.name = "AbyssalDarkFantasyProfile";
 
-            // 2. Controlled Bloom (lights torches, crystals & skill VFX without washing out floor telegraphs)
-            var bloom = profile.Add<Bloom>(true);
-            bloom.threshold.Override(0.95f);
-            bloom.intensity.Override(0.55f);
-            bloom.scatter.Override(0.64f);
-            bloom.highQualityFiltering.Override(false);
+                // 1. ACES Filmic Tonemapping for rich shadow rolloff & highlight retention
+                var tonemapping = profile.Add<Tonemapping>(true);
+                tonemapping.mode.Override(TonemappingMode.ACES);
 
-            // 3. Subtle Dark-Fantasy Vignette
-            var vignette = profile.Add<Vignette>(true);
-            vignette.color.Override(new Color(0.02f, 0.02f, 0.04f, 1f));
-            vignette.intensity.Override(0.27f);
-            vignette.smoothness.Override(0.42f);
+                // 2. Controlled Bloom (lights torches, crystals & skill VFX without washing out floor telegraphs)
+                var bloom = profile.Add<Bloom>(true);
+                bloom.threshold.Override(0.95f);
+                bloom.intensity.Override(0.55f);
+                bloom.scatter.Override(0.64f);
+                bloom.highQualityFiltering.Override(false);
 
-            // 4. Crisp Contrast & Exposure (neutral true-color character lighting)
-            var colorAdj = profile.Add<ColorAdjustments>(true);
-            colorAdj.postExposure.Override(0.18f);
-            colorAdj.contrast.Override(12f);
-            colorAdj.saturation.Override(4f);
+                // 3. Subtle Dark-Fantasy Vignette
+                var vignette = profile.Add<Vignette>(true);
+                vignette.color.Override(new Color(0.02f, 0.02f, 0.04f, 1f));
+                vignette.intensity.Override(0.27f);
+                vignette.smoothness.Override(0.42f);
 
-            // 5. Balanced Neutral Shadows + Warm Torchlit Midtones (prevents purple/blue color cast on character faces)
-            var smh = profile.Add<ShadowsMidtonesHighlights>(true);
-            smh.shadows.Override(new Vector4(0.97f, 0.97f, 1.00f, 0f));
-            smh.midtones.Override(new Vector4(1.02f, 1.00f, 0.98f, 0f));
-            smh.highlights.Override(new Vector4(1.03f, 1.01f, 0.98f, 0f));
+                // 4. Crisp Contrast & Exposure (neutral true-color character lighting)
+                var colorAdj = profile.Add<ColorAdjustments>(true);
+                colorAdj.postExposure.Override(0.18f);
+                colorAdj.contrast.Override(12f);
+                colorAdj.saturation.Override(4f);
+
+                // 5. Balanced Neutral Shadows + Warm Torchlit Midtones (prevents purple/blue color cast on character faces)
+                var smh = profile.Add<ShadowsMidtonesHighlights>(true);
+                smh.shadows.Override(new Vector4(0.97f, 0.97f, 1.00f, 0f));
+                smh.midtones.Override(new Vector4(1.02f, 1.00f, 0.98f, 0f));
+                smh.highlights.Override(new Vector4(1.03f, 1.01f, 0.98f, 0f));
+            }
 
             volume.sharedProfile = profile;
-            if (GraphicsManager.Instance != null)
+            if (Application.isPlaying && GraphicsManager.Instance != null)
                 GraphicsManager.Instance.ApplyActivePresetToCurrentScene();
             return volume;
         }

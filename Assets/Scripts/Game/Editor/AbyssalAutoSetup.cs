@@ -1248,6 +1248,11 @@ namespace AbyssGame.EditorTools
         private static void CreateSingleBootstrapScene(string name, AbyssSceneKind kind)
         {
             string path = $"Assets/Scenes/{name}.unity";
+            if (File.Exists(path) && File.ReadAllText(path).Contains("UsePrebakedSceneObjects: 1"))
+            {
+                Debug.Log($"[AbyssalAutoSetup] Skipping baked Edit-Mode scene '{path}' to prevent overwrite.");
+                return;
+            }
             Scene sc = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
             var camGo = new GameObject("Main Camera");

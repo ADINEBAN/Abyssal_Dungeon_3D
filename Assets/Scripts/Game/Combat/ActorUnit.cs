@@ -115,6 +115,12 @@ namespace AbyssGame
         public Animator Anim;
         public GameObject MainVisual;
         public GameObject BearVisual;
+        [SerializeField] private bool _hasPrebakedVisual;
+        [SerializeField] private int _bakedClassId = -1;
+        [SerializeField] private int _bakedBuildId = 0;
+        [SerializeField] private string _bakedEnemyId = "";
+        public string BakedEnemyId => _bakedEnemyId;
+        public int BakedClassId => _bakedClassId;
         private float _swingAnimTimer;
         private Vector3 _velocity;
         private Transform _hpBarFill;
@@ -168,11 +174,24 @@ namespace AbyssGame
             gameObject.tag = isLocal ? "Player" : "Untagged";
 
             EnsureController(0.45f, 1.9f);
-            MainVisual = CharacterVisualFactory.BuildHeroVisual(HeroClass, transform, out Anim, BuildIndex);
+            bool reuseBaked = MainVisual != null && _hasPrebakedVisual && _bakedClassId == classId && _bakedBuildId == buildId;
+            if (reuseBaked)
+            {
+                Anim = MainVisual.GetComponentInChildren<Animator>();
+                if (Anim != null) Anim.applyRootMotion = false;
+            }
+            else
+            {
+                if (MainVisual != null) CharacterVisualFactory.SafeDestroy(MainVisual);
+                MainVisual = CharacterVisualFactory.BuildHeroVisual(HeroClass, transform, out Anim, BuildIndex);
+                _hasPrebakedVisual = MainVisual != null;
+                _bakedClassId = classId;
+                _bakedBuildId = buildId;
+            }
             VisualBaseScaleVec = MainVisual != null ? MainVisual.transform.localScale : Vector3.one;
             VisualBaseScale = VisualBaseScaleVec.x;
             WeaponRig = MainVisual != null ? MainVisual.GetComponent<WeaponRigController>() : null;
-            if (HeroClass.id == 8) // Druid has Bear Form mesh ready
+            if (HeroClass.id == 8 && BearVisual == null) // Druid has Bear Form mesh ready
             {
                 BearVisual = CharacterVisualFactory.BuildBearFormMesh();
                 BearVisual.transform.SetParent(transform, false);
@@ -184,15 +203,22 @@ namespace AbyssGame
             MaxPoise = HeroClass.id <= 2 ? 125f : 85f;
             Poise = MaxPoise;
             RecalculateStats(true);
-            // Display the player's login username right above EVERY Hero's head in the Dungeon & Town!
-            // Local player gets a clean username nameplate (no redundant HP bar); teammates get username + compact ally HP bar.
-            if (isLocal) BuildLocalOverheadNameplate(2.26f);
-            else BuildOverheadBar(new Color(0.25f, 0.85f, 0.45f), 2.26f);
+            if (Application.isPlaying)
+            {
+                // Display the player's login username right above EVERY Hero's head in the Dungeon & Town!
+                // Local player gets a clean username nameplate (no redundant HP bar); teammates get username + compact ally HP bar.
+                if (_hpBarRoot != null) Destroy(_hpBarRoot.gameObject);
+                _hpBarRoot = null;
+                _hpBarFill = null;
+                _nameLabel = null;
+                if (isLocal) BuildLocalOverheadNameplate(2.26f);
+                else BuildOverheadBar(new Color(0.25f, 0.85f, 0.45f), 2.26f);
 
-            SetupCombatAttachments(0.45f, 1.9f);
-            _motionPolisher = GetComponent<CharacterMotionPolisher>();
-            if (_motionPolisher == null) _motionPolisher = gameObject.AddComponent<CharacterMotionPolisher>();
-            _motionPolisher.Bind(this);
+                SetupCombatAttachments(0.45f, 1.9f);
+                _motionPolisher = GetComponent<CharacterMotionPolisher>();
+                if (_motionPolisher == null) _motionPolisher = gameObject.AddComponent<CharacterMotionPolisher>();
+                _motionPolisher.Bind(this);
+            }
         }
 
         public void RebuildHeroVisualForBuild()
@@ -226,18 +252,31 @@ namespace AbyssGame
             float h = IsBoss ? 3.2f : 2.0f;
             EnsureController(rad, h);
 
-            MainVisual = CharacterVisualFactory.BuildMonsterVisual(def, IsElite || IsMiniBoss, transform, out Anim);
-            if (IsMiniBoss && !IsBoss) MainVisual.transform.localScale *= 1.32f;
-            else if (IsElite && def.archetype != Archetype.Elite && !IsBoss) MainVisual.transform.localScale *= 1.18f;
+            bool reuseBaked = MainVisual != null && _hasPrebakedVisual && _bakedEnemyId == def.id;
+            if (reuseBaked)
+            {
+                Anim = MainVisual.GetComponentInChildren<Animator>();
+                if (Anim != null) Anim.applyRootMotion = false;
+            }
+            else
+            {
+                if (MainVisual != null) CharacterVisualFactory.SafeDestroy(MainVisual);
+                MainVisual = CharacterVisualFactory.BuildMonsterVisual(def, IsElite || IsMiniBoss, transform, out Anim);
+                if (IsMiniBoss && !IsBoss) MainVisual.transform.localScale *= 1.32f;
+                else if (IsElite && def.archetype != Archetype.Elite && !IsBoss) MainVisual.transform.localScale *= 1.18f;
+                _hasPrebakedVisual = MainVisual != null;
+                _bakedEnemyId = def.id;
+            }
             VisualBaseScaleVec = MainVisual != null ? MainVisual.transform.localScale : Vector3.one;
             VisualBaseScale = VisualBaseScaleVec.x;
 
             float floorScale = 1f + (floor - 1) * 0.28f;
             // Compounding floor + co-op party + over-level HP scaling so mobs, elites, mini-bosses & bosses stay tanky at high floors
             float hpFloorScale = Mathf.Pow(1.36f, Mathf.Max(0, floor - 1));
-            int partyCount = GameSession.I != null ? Mathf.Max(1, GameSession.I.ActivePartyCount()) : 1;
+            int partyCount = Application.isPlaying && GameSession.HasLiveInstance ? Mathf.Max(1, GameSession.I.ActivePartyCount()) : 4;
             float partyHpMult = 1f + (partyCount - 1) * 0.45f;
-            int playerLvl = (GameSession.I != null && GameSession.I.Profile != null) ? Mathf.Max(1, GameSession.I.Profile.level) : floor;
+            var safeProf = GameSession.SafeProfile;
+            int playerLvl = safeProf != null ? Mathf.Max(1, safeProf.level) : floor;
             int expectedLvl = Mathf.Max(1, floor * 2 - 1);
             float levelGapMult = playerLvl > expectedLvl ? (1f + (playerLvl - expectedLvl) * 0.12f) : 1f;
 
@@ -259,16 +298,23 @@ namespace AbyssGame
             CritChance = IsBoss ? 0.15f : 0.05f;
 
             if (Anim != null && Mathf.Abs(def.animSpeed - 1f) > 0.02f) Anim.speed = def.animSpeed;
-            if (!IsBoss)
+            if (Application.isPlaying)
             {
-                Color barCol = IsMiniBoss ? new Color(1f, 0.5f, 0.1f) : (IsElite ? new Color(0.95f, 0.75f, 0.15f) : new Color(0.9f, 0.22f, 0.22f));
-                BuildOverheadBar(barCol, (IsMiniBoss ? 3.1f : 2.25f) * def.scale);
-            }
+                if (!IsBoss)
+                {
+                    if (_hpBarRoot != null) Destroy(_hpBarRoot.gameObject);
+                    _hpBarRoot = null;
+                    _hpBarFill = null;
+                    _nameLabel = null;
+                    Color barCol = IsMiniBoss ? new Color(1f, 0.5f, 0.1f) : (IsElite ? new Color(0.95f, 0.75f, 0.15f) : new Color(0.9f, 0.22f, 0.22f));
+                    BuildOverheadBar(barCol, (IsMiniBoss ? 3.1f : 2.25f) * def.scale);
+                }
 
-            SetupCombatAttachments(rad, h);
-            _motionPolisher = GetComponent<CharacterMotionPolisher>();
-            if (_motionPolisher == null) _motionPolisher = gameObject.AddComponent<CharacterMotionPolisher>();
-            _motionPolisher.Bind(this);
+                SetupCombatAttachments(rad, h);
+                _motionPolisher = GetComponent<CharacterMotionPolisher>();
+                if (_motionPolisher == null) _motionPolisher = gameObject.AddComponent<CharacterMotionPolisher>();
+                _motionPolisher.Bind(this);
+            }
         }
 
         public void InitSummon(ActorUnit summoner, float duration)
@@ -482,7 +528,7 @@ namespace AbyssGame
             float healB = (HeroClass.id == 9) ? 0.15f : 0f; // Cleric passive
 
             // Local profile bonuses & equipment (AI party scales proportionally with player's level/gear)
-            var prof = GameSession.I.Profile;
+            var prof = GameSession.SafeProfile;
             if (IsLocalPlayer)
             {
                 hp += prof.bonusHpPts * 45f;

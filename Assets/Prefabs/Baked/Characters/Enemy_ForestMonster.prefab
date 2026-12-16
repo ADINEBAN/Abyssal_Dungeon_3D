@@ -1,0 +1,263 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &6451878308556618908
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 360802259514942881}
+  - component: {fileID: 4935868391590566505}
+  - component: {fileID: 1279645365589213146}
+  - component: {fileID: 2845246627211155695}
+  m_Layer: 0
+  m_Name: Enemy_ForestMonster
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &360802259514942881
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6451878308556618908}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: -4, y: 0, z: 71}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 925880586214128447}
+  m_Father: {fileID: 0}
+  m_RootOrder: 0
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &4935868391590566505
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6451878308556618908}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 97702ad37b1f1b240aba01178effc5cd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  Team: 1
+  CombatFaction: 1
+  IsPvpFighter: 0
+  MovementLocked: 0
+  DisplayName: Forest Monster
+  IsLocalPlayer: 0
+  IsSummon: 0
+  IsElite: 0
+  IsMiniBoss: 0
+  IsBoss: 0
+  PartySlotIndex: -1
+  BuildIndex: 0
+  Level: 1
+  MaxHp: 2702
+  Hp: 2702
+  Shield: 0
+  MaxMana: 100
+  Mana: 100
+  Atk: 36
+  Def: 24
+  AtkSpeed: 0.5
+  CritChance: 0.05
+  CritDamage: 1.85
+  MoveSpeed: 3.4
+  Lifesteal: 0
+  CooldownReduction: 0
+  HealBonus: 0
+  AttackRange: 2.8
+  IsRanged: 0
+  MaxStamina: 100
+  Stamina: 100
+  IsSprinting: 0
+  IsWalking: 0
+  VisualBaseScale: 1
+  VisualBaseScaleVec: {x: 1, y: 1, z: 1}
+  WeaponRig: {fileID: 0}
+  IsDead: 0
+  IsDowned: 0
+  IsNetworkMirrored: 0
+  ReviveProgress: 0
+  IsInvincible: 0
+  InBearForm: 0
+  BasicAttackCd: 0
+  HeavyAttackCd: 0
+  DodgeCd: 0
+  ComboStep: 0
+  MaxPoise: 68
+  Poise: 68
+  IsStaggered: 0
+  TauntTarget: {fileID: 0}
+  Controller: {fileID: 1279645365589213146}
+  Anim: {fileID: 3586485718236030698}
+  MainVisual: {fileID: 4905042151208846225}
+  BearVisual: {fileID: 0}
+  _hasPrebakedVisual: 1
+  _bakedClassId: -1
+  _bakedBuildId: 0
+  _bakedEnemyId: ForestMonster
+--- !u!143 &1279645365589213146
+CharacterController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6451878308556618908}
+  m_Material: {fileID: 0}
+  m_IsTrigger: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Height: 2
+  m_Radius: 0.48
+  m_SlopeLimit: 45
+  m_StepOffset: 0.42
+  m_SkinWidth: 0.03
+  m_MinMoveDistance: 0
+  m_Center: {x: 0, y: 1, z: 0}
+--- !u!114 &2845246627211155695
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 6451878308556618908}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d1e8c7fbb1b68724aa1e2947c42c5ceb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  State: 0
+  CurrentTarget: {fileID: 0}
+  SpawnHome: {x: -4, y: 0, z: 71}
+  RoomHalfExtent: 12
+--- !u!1001 &8778909284853434822
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    m_TransformParent: {fileID: 360802259514942881}
+    m_Modifications:
+    - target: {fileID: 4451463682535082583, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_Name
+      value: Visual_ForestMonster
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_RootOrder
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 6d5152b4cb227a64f8510d74ffa081c8, type: 3}
+--- !u!4 &925880586214128447 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 8434556039200273145, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+    type: 3}
+  m_PrefabInstance: {fileID: 8778909284853434822}
+  m_PrefabAsset: {fileID: 0}
+--- !u!95 &3586485718236030698 stripped
+Animator:
+  m_CorrespondingSourceObject: {fileID: 5192987617169846060, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+    type: 3}
+  m_PrefabInstance: {fileID: 8778909284853434822}
+  m_PrefabAsset: {fileID: 0}
+--- !u!1 &4905042151208846225 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 4451463682535082583, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+    type: 3}
+  m_PrefabInstance: {fileID: 8778909284853434822}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &1241791932085801852
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4905042151208846225}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7c9a4c67b79366644a8246a37d7caf16, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _root: {fileID: 8887358951581356623}
+  _animator: {fileID: 3586485718236030698}
+  _customConstruct: 0
+  _baseLocalPos: {x: 0, y: 0, z: 0}
+  _baseLocalRot: {x: -0, y: -0, z: -0, w: 1}
+--- !u!114 &1231647475143133687
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 4905042151208846225}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 262ccaee38243f94db532f3ecb1209a2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!4 &8887358951581356623 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 180934097134443401, guid: 6d5152b4cb227a64f8510d74ffa081c8,
+    type: 3}
+  m_PrefabInstance: {fileID: 8778909284853434822}
+  m_PrefabAsset: {fileID: 0}

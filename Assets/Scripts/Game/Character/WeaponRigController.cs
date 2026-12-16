@@ -87,14 +87,20 @@ namespace AbyssGame
             }
 
             Transform existing = socket.Find(slotName);
-            if (existing != null) Destroy(existing.gameObject);
+            if (existing != null) CharacterVisualFactory.SafeDestroy(existing.gameObject);
             if (profile.IsFloatingRelic)
             {
                 Transform oldBook = transform.Find("WarlockFloatingGrimoire");
-                if (oldBook != null) Destroy(oldBook.gameObject);
+                if (oldBook != null) CharacterVisualFactory.SafeDestroy(oldBook.gameObject);
             }
 
-            GameObject inst = Instantiate(profile.WeaponPrefab, socket, false);
+            GameObject inst = null;
+#if UNITY_EDITOR
+            if (!Application.isPlaying && UnityEditor.PrefabUtility.IsPartOfPrefabAsset(profile.WeaponPrefab))
+                inst = UnityEditor.PrefabUtility.InstantiatePrefab(profile.WeaponPrefab, socket) as GameObject;
+#endif
+            if (inst == null)
+                inst = Instantiate(profile.WeaponPrefab, socket, false);
             inst.name = slotName;
 
             Quaternion rotQ = Quaternion.Euler(profile.LocalRotation);
@@ -108,7 +114,7 @@ namespace AbyssGame
             inst.transform.localPosition = profile.LocalPosition + (rotQ * Vector3.Scale(localGripShift, profile.LocalScale));
 
             foreach (var col in inst.GetComponentsInChildren<Collider>(true))
-                Destroy(col);
+                CharacterVisualFactory.SafeDestroy(col);
             foreach (var r in inst.GetComponentsInChildren<Renderer>(true))
             {
                 r.enabled = true;

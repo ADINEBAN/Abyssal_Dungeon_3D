@@ -117,6 +117,7 @@ namespace AbyssGame
         public const string DefaultRelayUrl = "ws://toeic-trainer-api.koreacentral.cloudapp.azure.com:8787";
 
         private static LanRoomBridge _inst;
+        public static LanRoomBridge LiveInstance => _inst;
         public static LanRoomBridge I
         {
             get

@@ -49,10 +49,12 @@ namespace AbyssGame
         private const float CenterRuneRespawnDelay = 28f;
 
         private DungeonWorldBuilder _dw;
-        private GameObject _barrier0;
-        private GameObject _barrier1;
-        private GameObject _centerRuneVisual;
-        private Light _centerRuneLight;
+        [SerializeField] private bool _isPrebaked;
+        [SerializeField] private GameObject _arenaRoot;
+        [SerializeField] private GameObject _barrier0;
+        [SerializeField] private GameObject _barrier1;
+        [SerializeField] private GameObject _centerRuneVisual;
+        [SerializeField] private Light _centerRuneLight;
         private float _centerRuneCooldown;
         private int _lastCountdownInt = -1;
         private float _stateSyncTimer;
@@ -79,8 +81,37 @@ namespace AbyssGame
             LastRoundWinnerSlot = -1;
             MatchWinnerSlot = -1;
 
-            BuildGothicColosseumGeometry();
+            if (_isPrebaked && _arenaRoot != null)
+            {
+                _arenaRoot.SetActive(true);
+                AttachRuntimeArenaBrazierVfx();
+            }
+            else
+            {
+                BuildGothicColosseumGeometry();
+            }
             BeginRound(1, isHostTrigger: true);
+        }
+
+        public GameObject BuildGeometryForPrebake()
+        {
+            _isPrebaked = true;
+            BuildGothicColosseumGeometry();
+            return _arenaRoot;
+        }
+
+        private void AttachRuntimeArenaBrazierVfx()
+        {
+            if (!Application.isPlaying || _arenaRoot == null) return;
+            var vfxMgr = VFXManager.EnsureInstance();
+            if (vfxMgr == null) return;
+            for (int i = 0; i < 8; i++)
+            {
+                Transform b = _arenaRoot.transform.Find("Brazier_" + i);
+                if (b == null) continue;
+                vfxMgr.SpawnLoopingVFX(VFXType.Env_BrazierFire, b, new Vector3(0f, 1.56f, 0f), Quaternion.identity, new Color(1.0f, 0.56f, 0.24f), 0.9f);
+                vfxMgr.SpawnLoopingVFX(VFXType.Env_RisingEmbers, b, new Vector3(0f, 1.72f, 0f), Quaternion.identity, new Color(1.0f, 0.65f, 0.28f), 0.85f);
+            }
         }
 
         // =====================================================================
@@ -90,6 +121,7 @@ namespace AbyssGame
         {
             var arenaRoot = new GameObject("GothicPvpColosseumMap");
             arenaRoot.transform.SetParent(transform, false);
+            _arenaRoot = arenaRoot;
 
             Material floorMat = PbrMaterialLibrary.CathedralFloor();
             Material wallMat = PbrMaterialLibrary.GothicStone();
@@ -152,7 +184,7 @@ namespace AbyssGame
             float sideLen = 2f * octRadius * Mathf.Tan(Mathf.PI / sides) + 0.55f;
             const float wallH = 7.6f;
 
-            var vfxMgr = VFXManager.EnsureInstance();
+            var vfxMgr = Application.isPlaying ? VFXManager.EnsureInstance() : null;
 
             for (int s = 0; s < sides; s++)
             {

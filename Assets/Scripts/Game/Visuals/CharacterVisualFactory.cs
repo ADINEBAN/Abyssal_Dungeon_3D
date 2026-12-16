@@ -161,6 +161,31 @@ namespace AbyssGame
             caster.Bind(root.transform, animator, shadowScale, keepOffscreenSkinning);
         }
 
+        internal static void SafeDestroy(UnityEngine.Object obj)
+        {
+            if (obj == null) return;
+            if (Application.isPlaying)
+            {
+                Object.Destroy(obj);
+                return;
+            }
+#if UNITY_EDITOR
+            if (obj is GameObject go && UnityEditor.PrefabUtility.IsPartOfPrefabInstance(go) && UnityEditor.PrefabUtility.GetOutermostPrefabInstanceRoot(go) != go)
+            {
+                go.SetActive(false);
+                go.name = go.name + "_Replaced";
+                return;
+            }
+            if (obj is Component comp && UnityEditor.PrefabUtility.IsPartOfPrefabInstance(comp))
+            {
+                if (comp is Collider col) col.enabled = false;
+                else if (comp is Behaviour beh) beh.enabled = false;
+                return;
+            }
+#endif
+            Object.DestroyImmediate(obj);
+        }
+
         public static GameObject Prim(PrimitiveType type, string name, Transform parent, Vector3 localPos, Vector3 localScale, Material mat, Quaternion localRot = default, bool keepCollider = false)
         {
             var go = GameObject.CreatePrimitive(type);
@@ -172,7 +197,7 @@ namespace AbyssGame
             if (!keepCollider)
             {
                 var col = go.GetComponent<Collider>();
-                if (col != null) Object.Destroy(col);
+                if (col != null) SafeDestroy(col);
             }
             if (mat != null)
             {
@@ -279,7 +304,13 @@ namespace AbyssGame
 
             if (exportedHeroPrefab != null)
             {
+#if UNITY_EDITOR
+                root = !Application.isPlaying
+                    ? (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(exportedHeroPrefab)
+                    : Object.Instantiate(exportedHeroPrefab);
+#else
                 root = Object.Instantiate(exportedHeroPrefab);
+#endif
                 animator = root.GetComponentInChildren<Animator>();
                 if (animator != null) animator.applyRootMotion = false;
                 rHand = FindSocket(root.transform, "RH_WP", "Bip001 R Hand", "RightHand");
@@ -340,7 +371,13 @@ namespace AbyssGame
 
             if (usingExportedRig)
             {
+#if UNITY_EDITOR
+                root = !Application.isPlaying
+                    ? (GameObject)UnityEditor.PrefabUtility.InstantiatePrefab(exportedEnemyPrefab)
+                    : Object.Instantiate(exportedEnemyPrefab);
+#else
                 root = Object.Instantiate(exportedEnemyPrefab);
+#endif
                 animator = root.GetComponentInChildren<Animator>();
                 if (animator != null) animator.applyRootMotion = false;
                 rHand = FindSocket(root.transform, "RH_WP", "Bip001 R Hand", "RightHand");
@@ -461,7 +498,7 @@ namespace AbyssGame
             var rigInst = Object.Instantiate(srcRig);
             rigInst.name = "Rig";
             foreach (var col in rigInst.GetComponentsInChildren<Collider>(true))
-                Object.Destroy(col);
+                SafeDestroy(col);
             rigInst.transform.SetParent(root.transform, false);
 
             animator = rigInst.GetComponent<Animator>();
@@ -1164,41 +1201,6 @@ namespace AbyssGame
             if (_tm != null) _tm.color = new Color(_col.r, _col.g, _col.b, alpha);
             if (_shadowTm != null) _shadowTm.color = new Color(0.03f, 0.02f, 0.01f, alpha * 0.90f);
             if (_t >= _dur) GameObjectPool.ReleaseFloatingText(this);
-        }
-    }
-
-    /// <summary>
-    /// Ensures the character's 3D SkinnedMeshRenderers and weapon MeshRenderers cast real-time
-    /// URP directional human shadows onto the floor without any artificial quad/box frames at the feet.
-    /// </summary>
-    public class CharacterHumanShadowCaster : MonoBehaviour
-    {
-        public void Bind(Transform visualRoot, Animator anim, float scale = 1f, bool keepOffscreenSkinning = true)
-        {
-            Transform oldGroup = transform.Find("HumanGroundShadowGroup");
-            if (oldGroup != null) Destroy(oldGroup.gameObject);
-
-            if (visualRoot == null) return;
-            foreach (var smr in visualRoot.GetComponentsInChildren<SkinnedMeshRenderer>(true))
-            {
-                if (smr == null) continue;
-                smr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                smr.receiveShadows = true;
-                smr.updateWhenOffscreen = keepOffscreenSkinning;
-            }
-            foreach (var mr in visualRoot.GetComponentsInChildren<MeshRenderer>(true))
-            {
-                if (mr == null) continue;
-                if (mr.name.StartsWith("BladeSheath", System.StringComparison.Ordinal) ||
-                    (mr.sharedMaterial != null && mr.sharedMaterial.renderQueue >= 2900))
-                {
-                    mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
-                    mr.receiveShadows = false;
-                    continue;
-                }
-                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.On;
-                mr.receiveShadows = true;
-            }
         }
     }
 }

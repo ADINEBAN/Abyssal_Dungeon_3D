@@ -257,6 +257,57 @@ namespace AbyssGame
     public class GameSession : MonoBehaviour
     {
         private static GameSession _inst;
+        private static PersistentProfile _editorFallbackProfile;
+        private static PartySlotInfo[] _editorFallbackParty;
+
+        public static bool HasLiveInstance => _inst != null;
+
+        public static PersistentProfile SafeProfile
+        {
+            get
+            {
+                if (Application.isPlaying) return I.Profile;
+                if (_editorFallbackProfile == null)
+                {
+                    _editorFallbackProfile = new PersistentProfile
+                    {
+                        heroName = "AetherHunter",
+                        selectedClass = 0,
+                        selectedBuild = 0,
+                        level = 1,
+                        gold = 250,
+                        potions = 5,
+                        highestFloor = 1,
+                        selectedFloor = 1
+                    };
+                }
+                return _editorFallbackProfile;
+            }
+        }
+
+        public static PartySlotInfo[] SafeParty
+        {
+            get
+            {
+                if (Application.isPlaying)
+                {
+                    I.EnsureDefaultParty();
+                    return I.Party;
+                }
+                if (_editorFallbackParty == null)
+                {
+                    _editorFallbackParty = new PartySlotInfo[]
+                    {
+                        new PartySlotInfo { active = true, isHuman = true,  playerName = "AetherHunter", classId = 0, buildId = 0, level = 1, ready = true },
+                        new PartySlotInfo { active = true, isHuman = false, playerName = "Lyra (AI)",    classId = 5, buildId = 0, level = 1, ready = true },
+                        new PartySlotInfo { active = true, isHuman = false, playerName = "Kael (AI)",    classId = 4, buildId = 0, level = 1, ready = true },
+                        new PartySlotInfo { active = true, isHuman = false, playerName = "Seraph (AI)",  classId = 9, buildId = 0, level = 1, ready = true }
+                    };
+                }
+                return _editorFallbackParty;
+            }
+        }
+
         public static GameSession I
         {
             get
@@ -267,7 +318,7 @@ namespace AbyssGame
                     if (_inst == null)
                     {
                         var go = new GameObject("[GameSession]");
-                        DontDestroyOnLoad(go);
+                        if (Application.isPlaying) DontDestroyOnLoad(go);
                         _inst = go.AddComponent<GameSession>();
                     }
                 }

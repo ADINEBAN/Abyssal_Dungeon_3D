@@ -6,6 +6,7 @@ using AbyssalDungeon.VFX;
 
 namespace AbyssGame
 {
+    [Serializable]
     public class DungeonRoomRuntime
     {
         public int index;
@@ -28,9 +29,13 @@ namespace AbyssGame
         public DungeonGate sideGate;
         public WorldTreasureChest rewardChest;
         public WorldTreasureChest bonusChest;
-        public readonly List<ActorUnit> activeMonsters = new List<ActorUnit>();
-        public readonly List<WorldRunePillar> puzzlePillars = new List<WorldRunePillar>();
-        public readonly List<RuneSealEnergyBeam> puzzleBeams = new List<RuneSealEnergyBeam>();
+        public List<ActorUnit> prebakedMonsters = new List<ActorUnit>();
+        public List<WorldEnvironmentalEvent> envEvents = new List<WorldEnvironmentalEvent>();
+        public List<WorldHealingShrine> shrines = new List<WorldHealingShrine>();
+        public List<WorldDungeonTrap> traps = new List<WorldDungeonTrap>();
+        [NonSerialized] public readonly List<ActorUnit> activeMonsters = new List<ActorUnit>();
+        public List<WorldRunePillar> puzzlePillars = new List<WorldRunePillar>();
+        [NonSerialized] public readonly List<RuneSealEnergyBeam> puzzleBeams = new List<RuneSealEnergyBeam>();
     }
 
     /// <summary>
@@ -41,9 +46,18 @@ namespace AbyssGame
     {
         public static DungeonWorldBuilder Instance { get; private set; }
 
-        public readonly List<DungeonRoomRuntime> Rooms = new List<DungeonRoomRuntime>();
-        public readonly List<ActorUnit> PartyUnits = new List<ActorUnit>();
-        public ActorUnit LocalHero { get; private set; }
+        public List<DungeonRoomRuntime> Rooms = new List<DungeonRoomRuntime>();
+        public List<ActorUnit> PartyUnits = new List<ActorUnit>();
+        [SerializeField] private ActorUnit _localHero;
+        public ActorUnit LocalHero { get => _localHero; private set => _localHero = value; }
+
+        [SerializeField] private bool _isPrebaked;
+        [SerializeField] private GameObject _dungeonMapRoot;
+        [SerializeField] private GameObject _partyRoot;
+        [SerializeField] private GameObject _pvpPartyRoot;
+        [SerializeField] private PvpDuelArenaController _prebakedPvpArena;
+        [SerializeField] private List<ActorUnit> _pvpFighters = new List<ActorUnit>();
+        [SerializeField] private AbyssDirectorAI _director;
 
         public int CurrentRoomIndex = 0;
         public string CurrentObjective = "Tiến vào Phó Bản Vực Thẳm";
@@ -51,7 +65,7 @@ namespace AbyssGame
         public float BannerTimer = 0f;
         public bool RunFinished = false;
         public bool SoulAnchorRespawnAvailable = true;
-        public bool IsPvpDuelMode => GameSession.I != null && GameSession.I.IsPvpDuelMode;
+        public bool IsPvpDuelMode => Application.isPlaying && GameSession.HasLiveInstance && GameSession.I.IsPvpDuelMode;
 
         // Tracked run rewards
         public int RunGoldGained = 0;
@@ -66,8 +80,25 @@ namespace AbyssGame
         private void Awake()
         {
             Instance = this;
-            HeroPlayerInput.Interactables.Clear();
+            HeroPlayerInput.Interactables.RemoveAll(x => x == null || (x is MonoBehaviour mb && mb == null));
             GroundTelegraphFx.ActiveHazards.Clear();
+
+            // Put pre-baked room monsters dormant before their first Update() so they only wake on ActivateRoom(idx)
+            if (_isPrebaked && Application.isPlaying)
+            {
+                for (int i = 0; i < Rooms.Count; i++)
+                {
+                    var rm = Rooms[i];
+                    if (rm == null || rm.prebakedMonsters == null) continue;
+                    for (int j = 0; j < rm.prebakedMonsters.Count; j++)
+                    {
+                        if (rm.prebakedMonsters[j] != null)
+                            rm.prebakedMonsters[j].gameObject.SetActive(false);
+                    }
+                }
+                if (_prebakedPvpArena != null && !IsPvpDuelMode)
+                    _prebakedPvpArena.enabled = false;
+            }
         }
 
         private void OnDestroy()
@@ -75,8 +106,144 @@ namespace AbyssGame
             if (Instance == this) Instance = null;
         }
 
+        /// <summary>
+        /// Edit-Mode pre-bake entry point: builds the deterministic 8-room Gothic Cathedral,
+        /// all encounter monsters & Boss, 4 default Heroes, and the inactive 1v1 PvP Colosseum
+        /// as real GameObjects in Dungeon.unity without StaticBatchingUtility or runtime-only singletons.
+        /// </summary>
+        public void BuildForPrebake()
+        {
+            Instance = this;
+            _isPrebaked = true;
+            Rooms.Clear();
+            PartyUnits.Clear();
+            _pvpFighters.Clear();
+
+            var dirGo = new GameObject("AbyssDirectorAI");
+            dirGo.transform.SetParent(transform, false);
+            _director = dirGo.AddComponent<AbyssDirectorAI>();
+
+            _dungeonMapRoot = new GameObject("DungeonRoomsRoot");
+            _dungeonMapRoot.transform.SetParent(transform, false);
+
+            _partyRoot = new GameObject("PartyHeroesRoot");
+            _partyRoot.transform.SetParent(transform, false);
+
+            SetupEnvironmentLighting(forPrebake: true);
+            CreateDungeonMaterials();
+            ConstructRoomsGeometry(forPrebake: true);
+            SpawnPrebakedRoomMonsters();
+            SpawnHeroParty(forPrebake: true);
+            BuildPrebakedPvpArenaAndFighters();
+        }
+
+        /// <summary>
+        /// Play-Mode entry point called by SceneBootstrap when UsePrebakedSceneObjects is true.
+        /// Binds directly to pre-baked rooms, interactables, party heroes, and dormant monsters (or PvP Colosseum)
+        /// without regenerating map geometry or duplicating characters.
+        /// </summary>
+        public void BindPrebakedAndStart()
+        {
+            Instance = this;
+            GameSession.I.EnsureDefaultParty();
+            RunStartLevel = GameSession.I.Profile.level;
+            SoulAnchorRespawnAvailable = true;
+            RunFinished = false;
+            CombatFeelManager.I.ResetRunCombo();
+
+            if (IsPvpDuelMode)
+            {
+                BindPrebakedPvpArena();
+                return;
+            }
+
+            // Ensure Co-op dungeon hierarchy active & PvP arena hidden/disabled
+            if (_dungeonMapRoot != null) _dungeonMapRoot.SetActive(true);
+            if (_partyRoot != null) _partyRoot.SetActive(true);
+            if (_pvpPartyRoot != null) _pvpPartyRoot.SetActive(false);
+            if (_prebakedPvpArena != null)
+            {
+                _prebakedPvpArena.enabled = false;
+                Transform pvpMap = transform.Find("GothicPvpColosseumMap");
+                if (pvpMap != null) pvpMap.gameObject.SetActive(false);
+            }
+
+            if (LanRoomBridge.IsLanActive && GetComponent<CoopDungeonSync>() == null)
+                gameObject.AddComponent<CoopDungeonSync>();
+
+            if (_director == null)
+            {
+                var dirGo = new GameObject("AbyssDirectorAI");
+                dirGo.transform.SetParent(transform, false);
+                _director = dirGo.AddComponent<AbyssDirectorAI>();
+            }
+            _director.AnalyzePartyComposition();
+            _director.OnDirectorAdjusted += msg => ShowBanner(msg, 4.5f);
+
+            SetupEnvironmentLighting(forPrebake: false);
+            PrewarmEnvironmentVfx();
+            CreateDungeonMaterials();
+
+            // Attach runtime ambient/fixture VFX & rebind room interactables + reset runtime state
+            for (int i = 0; i < Rooms.Count; i++)
+            {
+                var rm = Rooms[i];
+                if (rm == null) continue;
+                rm.discovered = (i == 0);
+                rm.activated = false;
+                rm.spawningInProgress = false;
+                rm.cleared = false;
+                rm.activeMonsters.Clear();
+                rm.puzzleBeams.Clear();
+
+                if (rm.roomRoot != null)
+                {
+                    ModularDungeonArchitect.AttachRuntimeAmbientVfxForPrebakedRoom(rm.roomRoot, rm.center, rm.width, rm.length, rm.biome);
+                    ModularDungeonArchitect.AttachRuntimeLightFixtureVfx(rm.roomRoot);
+
+                    if (rm.type == RoomType.Entrance)
+                    {
+                        Transform decorPortal = rm.roomRoot.Find("AbyssPortalDecor");
+                        if (decorPortal != null)
+                        {
+                            var vfxMgr = VFXManager.EnsureInstance();
+                            if (vfxMgr != null)
+                                vfxMgr.SpawnLoopingVFX(VFXType.Env_PortalParticles, decorPortal, new Vector3(0f, 0.05f, 0f), Quaternion.identity, new Color(0.45f, 0.55f, 1f), 0.9f);
+                        }
+                    }
+                }
+
+                if (rm.puzzlePillars != null)
+                {
+                    for (int p = 0; p < rm.puzzlePillars.Count; p++)
+                    {
+                        if (rm.puzzlePillars[p] != null)
+                            rm.puzzlePillars[p].BindCallback(OnPuzzleRuneActivated);
+                    }
+                }
+
+                if (rm.prebakedMonsters != null)
+                {
+                    for (int m = 0; m < rm.prebakedMonsters.Count; m++)
+                    {
+                        if (rm.prebakedMonsters[m] != null)
+                            rm.prebakedMonsters[m].gameObject.SetActive(false);
+                    }
+                }
+            }
+
+            BindPrebakedHeroParty();
+
+            ActivateRoom(0);
+            ApplyRoomDistanceCulling(0);
+            StartCoroutine(PrewarmDungeonAssetsGradual());
+            ShowBanner($"TẦNG {GameSession.I.Profile.selectedFloor}: ABYSSAL DUNGEON — {_director.CompositionTag}", 4f);
+            GameAudio.I.PlayMusic(GameMusic.Dungeon);
+        }
+
         public void BuildAndStartDungeon()
         {
+            HeroPlayerInput.Interactables.Clear();
             GameSession.I.EnsureDefaultParty();
             RunStartLevel = GameSession.I.Profile.level;
             SoulAnchorRespawnAvailable = true;
@@ -95,14 +262,15 @@ namespace AbyssGame
             var dirGo = new GameObject("AbyssDirectorAI");
             dirGo.transform.SetParent(transform, false);
             var director = dirGo.AddComponent<AbyssDirectorAI>();
+            _director = director;
             director.AnalyzePartyComposition();
             director.OnDirectorAdjusted += msg => ShowBanner(msg, 4.5f);
 
-            SetupEnvironmentLighting();
+            SetupEnvironmentLighting(forPrebake: false);
             PrewarmEnvironmentVfx();
             CreateDungeonMaterials();
-            ConstructRoomsGeometry();
-            SpawnHeroParty();
+            ConstructRoomsGeometry(forPrebake: false);
+            SpawnHeroParty(forPrebake: false);
 
             // Activate Entrance Room immediately & cull distant room props/VFX/lights for iGPU smoothness
             ActivateRoom(0);
@@ -197,11 +365,14 @@ namespace AbyssGame
             mgr.Prewarm(VFXType.Env_AncientAltarActivation, 2);
         }
 
-        private void SetupEnvironmentLighting()
+        private void SetupEnvironmentLighting(bool forPrebake = false)
         {
             AbyssalPostProcessing.EnsureGlobalVolumeAndCameraSetup(transform);
             var atmo = BiomeAtmosphereController.EnsureOnScene(transform);
-            atmo.ApplyBiome(DungeonBiome.ForgottenTemple, instant: true);
+            if (forPrebake || !Application.isPlaying)
+                atmo.ConfigureForPrebake(DungeonBiome.ForgottenTemple);
+            else
+                atmo.ApplyBiome(DungeonBiome.ForgottenTemple, instant: true);
         }
 
         private void CreateDungeonMaterials()
@@ -212,13 +383,15 @@ namespace AbyssGame
             _trimMat = PbrMaterialLibrary.RunicGold();
         }
 
-        private void ConstructRoomsGeometry()
+        private void ConstructRoomsGeometry(bool forPrebake = false)
         {
-            int floor = GameSession.I.Profile.selectedFloor;
-            int netSeed = LanRoomBridge.IsLanActive ? LanRoomBridge.I.DungeonSeed : 0;
+            int floor = forPrebake ? 1 : GameSession.I.Profile.selectedFloor;
+            int netSeed = (!forPrebake && LanRoomBridge.IsLanActive) ? LanRoomBridge.I.DungeonSeed : 0;
             var specs = ProceduralDungeonGenerator.GenerateSeededDungeon(floor, netSeed, out bool graphValid);
             if (!graphValid)
                 Debug.LogWarning("[DungeonWorldBuilder] Dungeon graph reachability check failed!");
+
+            Transform roomsParent = _dungeonMapRoot != null ? _dungeonMapRoot.transform : transform;
 
             const float corridorLen = 8f;
             const float corridorW = 6f;
@@ -285,7 +458,7 @@ namespace AbyssGame
                 Rooms.Add(room);
 
                 var rRoot = new GameObject($"Room_{i}_{sp.type}_{sp.biome}");
-                rRoot.transform.SetParent(transform, false);
+                rRoot.transform.SetParent(roomsParent, false);
                 room.roomRoot = rRoot.transform;
 
                 // Modular 3D Ancient Gothic Cathedral Shell (High Ribbed Vaults, Blind-Arch Walls, Volumetric Shafts, Warm/Cool Contrast)
@@ -329,14 +502,46 @@ namespace AbyssGame
 
                 DecorateRoom(room, rRoot.transform, wallH, sp.eventTitle);
 
-                // Runtime Static Batching on stationary cathedral masonry & vaults to dramatically slash draw calls!
-                CombineStaticSubtree(rRoot.transform.Find("ModularFloorTiles"));
-                CombineStaticSubtree(rRoot.transform.Find("ModularPerimeterWalls"));
-                CombineStaticSubtree(rRoot.transform.Find("GothicVaults"));
+                // Runtime Static Batching ONLY during dynamic runtime construction (Edit Mode uses StaticEditorFlags instead!)
+                if (!forPrebake && Application.isPlaying)
+                {
+                    CombineStaticSubtree(rRoot.transform.Find("ModularFloorTiles"));
+                    CombineStaticSubtree(rRoot.transform.Find("ModularPerimeterWalls"));
+                    CombineStaticSubtree(rRoot.transform.Find("GothicVaults"));
+                }
 
                 // Cache colonnade lights once at build time (0 runtime GetComponentsInChildren allocations on room transition!)
                 Transform colonnade = rRoot.transform.Find("GothicColonnade");
                 room.cachedColonnadeLights = colonnade != null ? colonnade.GetComponentsInChildren<Light>(true) : Array.Empty<Light>();
+            }
+        }
+
+        private void SpawnPrebakedRoomMonsters()
+        {
+            for (int i = 0; i < Rooms.Count; i++)
+            {
+                var room = Rooms[i];
+                if (room == null || room.type == RoomType.Entrance || room.roomRoot == null) continue;
+
+                var monsterRoot = new GameObject("EncounterMonsters");
+                monsterRoot.transform.SetParent(room.roomRoot, false);
+
+                var orders = BuildEncounterOrders(room, forPrebake: true);
+                for (int j = 0; j < orders.Count; j++)
+                {
+                    var o = orders[j];
+                    var unit = SpawnMonsterAt(o.def, o.pos, floor: 1, o.elite, o.miniBoss, o.isBoss, parent: monsterRoot.transform, forPrebake: true);
+                    if (o.isBoss)
+                    {
+                        var bossAi = unit.GetComponent<AbyssalBossAI>();
+                        if (bossAi != null)
+                        {
+                            bossAi.ArenaCenter = room.center;
+                            bossAi.ArenaRadius = room.width * 0.5f - 1.2f;
+                        }
+                    }
+                    room.prebakedMonsters.Add(unit);
+                }
             }
         }
 
@@ -356,30 +561,30 @@ namespace AbyssGame
                 case RoomType.Entrance:
                     // Entry abyssal portal behind party + starter Healing Shrine
                     BuildDecorativePortal(root, c + new Vector3(0f, 0f, -5.8f), new Color(0.45f, 0.55f, 1f));
-                    WorldHealingShrine.Create(root, c + new Vector3(4.6f, 0f, 1.5f));
+                    room.shrines.Add(WorldHealingShrine.Create(root, c + new Vector3(4.6f, 0f, 1.5f)));
                     break;
 
                 case RoomType.Combat:
-                    WorldDungeonTrap.Create(root, c + new Vector3(-3.6f, 0f, 0f), false);
-                    WorldDungeonTrap.Create(root, c + new Vector3(3.6f, 0f, 0f), room.index >= 5);
+                    room.traps.Add(WorldDungeonTrap.Create(root, c + new Vector3(-3.6f, 0f, 0f), false));
+                    room.traps.Add(WorldDungeonTrap.Create(root, c + new Vector3(3.6f, 0f, 0f), room.index >= 5));
                     room.rewardChest = WorldTreasureChest.Create(root, c + new Vector3(0f, 0f, hl - 1.2f), room.index >= 5 ? 2 : 1);
-                    WorldEnvironmentalEvent.Create(root, c + new Vector3(-6.2f, 0f, -2.5f),
-                        string.IsNullOrEmpty(eventTitle) ? (room.index == 1 ? "Tế Đàn Huyết Nguyệt" : "Giếng Hồn Vực Thẳm") : eventTitle, room.index);
+                    room.envEvents.Add(WorldEnvironmentalEvent.Create(root, c + new Vector3(-6.2f, 0f, -2.5f),
+                        string.IsNullOrEmpty(eventTitle) ? (room.index == 1 ? "Tế Đàn Huyết Nguyệt" : "Giếng Hồn Vực Thẳm") : eventTitle, room.index));
                     if (room.index >= 5)
-                        WorldHealingShrine.Create(root, c + new Vector3(-6.5f, 0f, hl - 1.6f));
+                        room.shrines.Add(WorldHealingShrine.Create(root, c + new Vector3(-6.5f, 0f, hl - 1.6f)));
                     break;
 
                 case RoomType.Treasure:
                     // Gilded Gothic Treasure Vault: Dual High-Rarity Reliquary Chests + Sanctuary Healing Shrine
                     room.rewardChest = WorldTreasureChest.Create(root, c + new Vector3(1.8f, 0f, 2.4f), 2);
                     room.bonusChest = WorldTreasureChest.Create(root, c + new Vector3(1.8f, 0f, -2.4f), 3);
-                    WorldHealingShrine.Create(root, c + new Vector3(-2.6f, 0f, 3.8f));
+                    room.shrines.Add(WorldHealingShrine.Create(root, c + new Vector3(-2.6f, 0f, 3.8f)));
                     break;
 
                 case RoomType.Elite:
-                    WorldDungeonTrap.Create(root, c + new Vector3(0f, 0f, -2.8f), true);
-                    WorldEnvironmentalEvent.Create(root, c + new Vector3(-7.0f, 0f, 0f),
-                        string.IsNullOrEmpty(eventTitle) ? "Lõi Năng Lượng Cổ Đại" : eventTitle, room.index);
+                    room.traps.Add(WorldDungeonTrap.Create(root, c + new Vector3(0f, 0f, -2.8f), true));
+                    room.envEvents.Add(WorldEnvironmentalEvent.Create(root, c + new Vector3(-7.0f, 0f, 0f),
+                        string.IsNullOrEmpty(eventTitle) ? "Lõi Năng Lượng Cổ Đại" : eventTitle, room.index));
                     room.rewardChest = WorldTreasureChest.Create(root, c + new Vector3(0f, 0f, hl - 1.2f), 2);
                     break;
 
@@ -396,12 +601,12 @@ namespace AbyssGame
                         var pillar = WorldRunePillar.Create(root, runePos[r], r + 1, OnPuzzleRuneActivated);
                         room.puzzlePillars.Add(pillar);
                     }
-                    WorldDungeonTrap.Create(root, c, false);
+                    room.traps.Add(WorldDungeonTrap.Create(root, c, false));
                     room.rewardChest = WorldTreasureChest.Create(root, c + new Vector3(0f, 0f, hl - 1.2f), 3);
                     break;
 
                 case RoomType.MiniBoss:
-                    WorldHealingShrine.Create(root, c + new Vector3(6.8f, 0f, hl - 1.6f));
+                    room.shrines.Add(WorldHealingShrine.Create(root, c + new Vector3(6.8f, 0f, hl - 1.6f)));
                     room.rewardChest = WorldTreasureChest.Create(root, c + new Vector3(-6.8f, 0f, hl - 1.6f), 3);
                     break;
 
@@ -452,7 +657,7 @@ namespace AbyssGame
             }
         }
 
-        private void SpawnHeroParty()
+        private void SpawnHeroParty(bool forPrebake = false)
         {
             Vector3 startCenter = Rooms[0].center + new Vector3(0f, 0f, -1.5f);
             Vector3[] offsets =
@@ -463,24 +668,29 @@ namespace AbyssGame
                 new Vector3(0f, 0f, -2.8f)
             };
 
-            bool netActive = LanRoomBridge.IsLanActive;
+            bool netActive = !forPrebake && LanRoomBridge.IsLanActive;
             int targetLocalSlot = netActive ? LanRoomBridge.I.LocalSlotIndex : 0;
             bool assignedLocal = false;
+
+            var partySlots = forPrebake ? GameSession.SafeParty : GameSession.I.Party;
+            var prof = forPrebake ? GameSession.SafeProfile : GameSession.I.Profile;
+            Transform partyParent = _partyRoot != null ? _partyRoot.transform : transform;
 
             int spawned = 0;
             for (int i = 0; i < 4; i++)
             {
-                var slot = GameSession.I.Party[i];
+                var slot = partySlots[i];
                 if (slot == null || !slot.active) continue;
 
                 var heroGo = new GameObject($"Hero_{i}_{slot.playerName}");
+                heroGo.transform.SetParent(partyParent, false);
                 heroGo.transform.position = startCenter + offsets[Mathf.Clamp(spawned, 0, 3)];
                 var unit = heroGo.AddComponent<ActorUnit>();
                 bool isLocal = netActive ? (i == targetLocalSlot) : (spawned == 0);
                 if (isLocal) assignedLocal = true;
-                int heroLvl = isLocal ? GameSession.I.Profile.level : Mathf.Max(1, slot.level > 0 ? slot.level : GameSession.I.Profile.level);
+                int heroLvl = isLocal ? prof.level : Mathf.Max(1, slot.level > 0 ? slot.level : prof.level);
                 string heroDisplayName = isLocal
-                    ? (string.IsNullOrWhiteSpace(GameSession.I.Profile.heroName) ? slot.playerName : GameSession.I.Profile.heroName)
+                    ? (string.IsNullOrWhiteSpace(prof.heroName) ? slot.playerName : prof.heroName)
                     : slot.playerName;
                 unit.InitHero(slot.classId, slot.buildId, heroLvl, heroDisplayName, isLocal, i);
 
@@ -493,6 +703,11 @@ namespace AbyssGame
                         var cam = Camera.main.GetComponent<OrbitCamera3D>();
                         if (cam == null) cam = Camera.main.gameObject.AddComponent<OrbitCamera3D>();
                         cam.Target = heroGo.transform;
+                        if (forPrebake || !Application.isPlaying)
+                        {
+                            Camera.main.transform.position = heroGo.transform.position + new Vector3(0f, 4.8f, -6.8f);
+                            Camera.main.transform.rotation = Quaternion.Euler(22f, 0f, 0f);
+                        }
                     }
                 }
                 else if (netActive)
@@ -518,9 +733,9 @@ namespace AbyssGame
                 fallback.IsLocalPlayer = true;
                 LocalHero = fallback;
                 var rem = fallback.GetComponent<RemoteActorMirror>();
-                if (rem != null) Destroy(rem);
+                if (rem != null) CharacterVisualFactory.SafeDestroy(rem);
                 var ai = fallback.GetComponent<HeroPartyAI>();
-                if (ai != null) Destroy(ai);
+                if (ai != null) CharacterVisualFactory.SafeDestroy(ai);
                 if (fallback.GetComponent<HeroPlayerInput>() == null)
                     fallback.gameObject.AddComponent<HeroPlayerInput>();
                 if (Camera.main != null)
@@ -530,6 +745,276 @@ namespace AbyssGame
                     cam.Target = fallback.transform;
                 }
             }
+        }
+
+        private void BindPrebakedHeroParty()
+        {
+            Vector3 startCenter = Rooms.Count > 0 ? Rooms[0].center + new Vector3(0f, 0f, -1.5f) : new Vector3(0f, 0f, -1.5f);
+            Vector3[] offsets =
+            {
+                Vector3.zero,
+                new Vector3(-2.4f, 0f, -1.6f),
+                new Vector3(2.4f, 0f, -1.6f),
+                new Vector3(0f, 0f, -2.8f)
+            };
+
+            bool netActive = LanRoomBridge.IsLanActive;
+            int targetLocalSlot = netActive ? LanRoomBridge.I.LocalSlotIndex : 0;
+            var prof = GameSession.I.Profile;
+
+            var existingSlots = new List<ActorUnit>(PartyUnits);
+            PartyUnits.Clear();
+            LocalHero = null;
+
+            int activeCount = 0;
+            for (int i = 0; i < 4; i++)
+            {
+                var slot = GameSession.I.Party[i];
+                ActorUnit unit = i < existingSlots.Count ? existingSlots[i] : null;
+                if (slot == null || !slot.active)
+                {
+                    if (unit != null) unit.gameObject.SetActive(false);
+                    continue;
+                }
+
+                if (unit == null)
+                {
+                    var heroGo = new GameObject($"Hero_{i}_{slot.playerName}");
+                    if (_partyRoot != null) heroGo.transform.SetParent(_partyRoot.transform, false);
+                    unit = heroGo.AddComponent<ActorUnit>();
+                }
+                else
+                {
+                    unit.gameObject.SetActive(true);
+                }
+
+                bool isLocal = netActive ? (i == targetLocalSlot) : (activeCount == 0);
+                int heroLvl = isLocal ? prof.level : Mathf.Max(1, slot.level > 0 ? slot.level : prof.level);
+                string heroDisplayName = isLocal
+                    ? (string.IsNullOrWhiteSpace(prof.heroName) ? slot.playerName : prof.heroName)
+                    : slot.playerName;
+
+                if (unit.Controller != null) unit.Controller.enabled = false;
+                unit.transform.position = startCenter + offsets[Mathf.Clamp(activeCount, 0, 3)];
+                if (unit.Controller != null) unit.Controller.enabled = true;
+                unit.InitHero(slot.classId, slot.buildId, heroLvl, heroDisplayName, isLocal, i);
+
+                var oldInp = unit.GetComponent<HeroPlayerInput>();
+                var oldAi = unit.GetComponent<HeroPartyAI>();
+                var oldRem = unit.GetComponent<RemoteActorMirror>();
+
+                if (isLocal)
+                {
+                    LocalHero = unit;
+                    if (oldAi != null) Destroy(oldAi);
+                    if (oldRem != null) Destroy(oldRem);
+                    var inp = oldInp != null ? oldInp : unit.gameObject.AddComponent<HeroPlayerInput>();
+                    inp.enabled = true;
+                    if (Camera.main != null)
+                    {
+                        var cam = Camera.main.GetComponent<OrbitCamera3D>() ?? Camera.main.gameObject.AddComponent<OrbitCamera3D>();
+                        cam.enabled = true;
+                        cam.Target = unit.transform;
+                    }
+                }
+                else if (netActive)
+                {
+                    if (oldInp != null) Destroy(oldInp);
+                    if (LanRoomBridge.I.IsHosting && !slot.isHuman)
+                    {
+                        if (oldRem != null) Destroy(oldRem);
+                        var ai = oldAi != null ? oldAi : unit.gameObject.AddComponent<HeroPartyAI>();
+                        ai.enabled = true;
+                    }
+                    else
+                    {
+                        if (oldAi != null) Destroy(oldAi);
+                        var rem = oldRem != null ? oldRem : unit.gameObject.AddComponent<RemoteActorMirror>();
+                        rem.enabled = true;
+                    }
+                }
+                else
+                {
+                    if (oldInp != null) Destroy(oldInp);
+                    if (oldRem != null) Destroy(oldRem);
+                    var ai = oldAi != null ? oldAi : unit.gameObject.AddComponent<HeroPartyAI>();
+                    ai.enabled = true;
+                }
+
+                PartyUnits.Add(unit);
+                activeCount++;
+            }
+
+            if (LocalHero == null && PartyUnits.Count > 0)
+            {
+                var fallback = PartyUnits[0];
+                fallback.IsLocalPlayer = true;
+                LocalHero = fallback;
+                var rem = fallback.GetComponent<RemoteActorMirror>();
+                if (rem != null) Destroy(rem);
+                var ai = fallback.GetComponent<HeroPartyAI>();
+                if (ai != null) Destroy(ai);
+                var fbInp = fallback.GetComponent<HeroPlayerInput>() ?? fallback.gameObject.AddComponent<HeroPlayerInput>();
+                fbInp.enabled = true;
+                if (Camera.main != null)
+                {
+                    var cam = Camera.main.GetComponent<OrbitCamera3D>() ?? Camera.main.gameObject.AddComponent<OrbitCamera3D>();
+                    cam.enabled = true;
+                    cam.Target = fallback.transform;
+                }
+            }
+        }
+
+        private void BuildPrebakedPvpArenaAndFighters()
+        {
+            _prebakedPvpArena = GetComponent<PvpDuelArenaController>();
+            if (_prebakedPvpArena == null)
+                _prebakedPvpArena = gameObject.AddComponent<PvpDuelArenaController>();
+            var arenaMap = _prebakedPvpArena.BuildGeometryForPrebake();
+            if (arenaMap != null) arenaMap.SetActive(false);
+
+            _pvpPartyRoot = new GameObject("PvpFightersRoot");
+            _pvpPartyRoot.transform.SetParent(transform, false);
+
+            Vector3[] spawnPts = { PvpDuelArenaController.SpawnPos0, PvpDuelArenaController.SpawnPos1 };
+            float[] spawnYaws = { 0f, 180f };
+            int[] defaultClasses = { 0, 2 };
+            string[] defaultNames = { "Đấu Sĩ 1", "Đấu Sĩ Bóng Đêm (Bot)" };
+
+            for (int i = 0; i < 2; i++)
+            {
+                var go = new GameObject($"PvpFighter_{i}_{defaultNames[i]}");
+                go.transform.SetParent(_pvpPartyRoot.transform, false);
+                go.transform.position = spawnPts[i];
+                go.transform.rotation = Quaternion.Euler(0f, spawnYaws[i], 0f);
+                var unit = go.AddComponent<ActorUnit>();
+                unit.InitHero(defaultClasses[i], 0, 20, defaultNames[i], i == 0, i);
+                _pvpFighters.Add(unit);
+            }
+            _pvpPartyRoot.SetActive(false);
+        }
+
+        private void BindPrebakedPvpArena()
+        {
+            if (_dungeonMapRoot != null) _dungeonMapRoot.SetActive(false);
+            if (_partyRoot != null) _partyRoot.SetActive(false);
+            HeroPlayerInput.Interactables.Clear();
+
+            if (LanRoomBridge.IsLanActive && GetComponent<CoopDungeonSync>() == null)
+                gameObject.AddComponent<CoopDungeonSync>();
+
+            AbyssalPostProcessing.EnsureGlobalVolumeAndCameraSetup(transform);
+            var atmo = BiomeAtmosphereController.EnsureOnScene(transform);
+            atmo.ApplyBiome(DungeonBiome.BossArena, instant: true);
+            PrewarmEnvironmentVfx();
+
+            bool netActive = LanRoomBridge.IsLanActive;
+            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 1) : 0;
+            bool balanced = GameSession.I.PvpBalancedStats;
+
+            if (_pvpPartyRoot != null) _pvpPartyRoot.SetActive(true);
+            PartyUnits.Clear();
+            ActorUnit[] fighters = new ActorUnit[2];
+            Vector3[] spawnPts = { PvpDuelArenaController.SpawnPos0, PvpDuelArenaController.SpawnPos1 };
+            float[] spawnYaws = { 0f, 180f };
+
+            for (int i = 0; i < 2; i++)
+            {
+                var slot = GameSession.I.Party[i];
+                if (slot == null)
+                {
+                    slot = new PartySlotInfo
+                    {
+                        active = true,
+                        isHuman = (i == 0),
+                        playerName = i == 0 ? GameSession.I.Profile.heroName : "Đấu Sĩ Bóng Đêm (Bot)",
+                        classId = (GameSession.I.Profile.selectedClass + i * 2) % 10,
+                        buildId = 0,
+                        level = 20,
+                        ready = true
+                    };
+                    GameSession.I.Party[i] = slot;
+                }
+
+                bool isLocal = (i == localSlot);
+                string dispName = isLocal
+                    ? (string.IsNullOrWhiteSpace(GameSession.I.Profile.heroName) ? slot.playerName : GameSession.I.Profile.heroName)
+                    : slot.playerName;
+                int lvl = isLocal ? GameSession.I.Profile.level : Mathf.Max(1, slot.level);
+
+                ActorUnit unit = (i < _pvpFighters.Count && _pvpFighters[i] != null) ? _pvpFighters[i] : null;
+                if (unit == null)
+                {
+                    var go = new GameObject($"PvpFighter_{i}_{dispName}");
+                    if (_pvpPartyRoot != null) go.transform.SetParent(_pvpPartyRoot.transform, false);
+                    unit = go.AddComponent<ActorUnit>();
+                }
+                else
+                {
+                    unit.gameObject.SetActive(true);
+                }
+
+                if (unit.Controller != null) unit.Controller.enabled = false;
+                unit.transform.position = spawnPts[i];
+                unit.transform.rotation = Quaternion.Euler(0f, spawnYaws[i], 0f);
+                if (unit.Controller != null) unit.Controller.enabled = true;
+
+                unit.InitHero(slot.classId, slot.buildId, lvl, dispName, isLocal, i);
+                unit.ConfigureForPvpDuel(faction: i, balancedStats: balanced, isEnemyOfLocal: !isLocal);
+
+                var oldInp = unit.GetComponent<HeroPlayerInput>();
+                var oldAi = unit.GetComponent<HeroPartyAI>();
+                var oldRem = unit.GetComponent<RemoteActorMirror>();
+
+                if (isLocal)
+                {
+                    LocalHero = unit;
+                    if (oldAi != null) Destroy(oldAi);
+                    if (oldRem != null) Destroy(oldRem);
+                    var inp = oldInp != null ? oldInp : unit.gameObject.AddComponent<HeroPlayerInput>();
+                    inp.enabled = true;
+                    if (Camera.main != null)
+                    {
+                        var cam = Camera.main.GetComponent<OrbitCamera3D>() ?? Camera.main.gameObject.AddComponent<OrbitCamera3D>();
+                        cam.enabled = true;
+                        cam.Target = unit.transform;
+                    }
+                }
+                else if (netActive)
+                {
+                    if (oldInp != null) Destroy(oldInp);
+                    if (LanRoomBridge.I.IsHosting && !slot.isHuman)
+                    {
+                        if (oldRem != null) Destroy(oldRem);
+                        var botAi = oldAi ?? unit.gameObject.AddComponent<HeroPartyAI>();
+                        botAi.enabled = true;
+                        botAi.IsPvpDuelBot = true;
+                    }
+                    else
+                    {
+                        if (oldAi != null) Destroy(oldAi);
+                        var rem = oldRem != null ? oldRem : unit.gameObject.AddComponent<RemoteActorMirror>();
+                        rem.enabled = true;
+                    }
+                }
+                else
+                {
+                    if (oldInp != null) Destroy(oldInp);
+                    if (oldRem != null) Destroy(oldRem);
+                    var botAi = oldAi ?? unit.gameObject.AddComponent<HeroPartyAI>();
+                    botAi.enabled = true;
+                    botAi.IsPvpDuelBot = true;
+                }
+
+                PartyUnits.Add(unit);
+                fighters[i] = unit;
+            }
+
+            CurrentObjective = "ĐẤU TRƯỜNG HUYẾT NGUYỆT 1 vs 1 — HẠ GỤC ĐỐI THỦ!";
+            if (_prebakedPvpArena == null)
+                _prebakedPvpArena = gameObject.AddComponent<PvpDuelArenaController>();
+            _prebakedPvpArena.enabled = true;
+            _prebakedPvpArena.InitializeArena(this, fighters[0], fighters[1]);
         }
 
         private void BuildAndStartPvpArena()
@@ -785,11 +1270,79 @@ namespace AbyssGame
         private IEnumerator SpawnEncounterStaggeredRoutine(DungeonRoomRuntime room, int idx)
         {
             room.spawningInProgress = true;
-            var orders = BuildEncounterOrders(room);
             int floor = GameSession.I.Profile.selectedFloor;
+            const int batchPerFrame = 2;
+
+            if (_isPrebaked && room.prebakedMonsters != null && room.prebakedMonsters.Count > 0)
+            {
+                var dir = AbyssDirectorAI.Instance;
+                float hpM = dir != null ? dir.HpMultiplier : 1f;
+                float atkM = dir != null ? dir.AtkMultiplier : 1f;
+
+                if (dir != null && dir.SpawnBonusHealingShrine && room.type != RoomType.Entrance)
+                    WorldHealingShrine.Create(room.roomRoot != null ? room.roomRoot : transform, room.center + new Vector3(-room.width * 0.32f, 0f, -room.length * 0.28f));
+
+                ShowRoomEncounterBanner(room);
+
+                int activatedCount = 0;
+                for (int i = 0; i < room.prebakedMonsters.Count; i++)
+                {
+                    var unit = room.prebakedMonsters[i];
+                    if (unit == null) continue;
+
+                    string enemyId = unit.BakedEnemyId;
+                    EnemyDef def = (unit.IsBoss || enemyId == GameDB.Boss.id)
+                        ? GameDB.Boss
+                        : (!string.IsNullOrEmpty(enemyId) && GameDB.Enemies.ContainsKey(enemyId)
+                            ? GameDB.Enemies[enemyId]
+                            : GameDB.Enemies["Skeleton"]);
+
+                    unit.gameObject.SetActive(true);
+                    unit.InitMonster(def, floor, hpM, atkM, unit.IsElite, unit.IsMiniBoss);
+                    if (unit.IsBoss)
+                    {
+                        var bossAi = unit.GetComponent<AbyssalBossAI>() ?? unit.gameObject.AddComponent<AbyssalBossAI>();
+                        bossAi.enabled = true;
+                        bossAi.ArenaCenter = room.center;
+                        bossAi.ArenaRadius = room.width * 0.5f - 1.2f;
+                    }
+                    else
+                    {
+                        var ai = unit.GetComponent<MonsterAI>() ?? unit.gameObject.AddComponent<MonsterAI>();
+                        ai.enabled = true;
+                        ai.SpawnHome = unit.transform.position;
+                    }
+
+                    unit.OnKilled -= HandleMonsterKilled;
+                    unit.OnKilled += HandleMonsterKilled;
+                    room.activeMonsters.Add(unit);
+                    activatedCount++;
+
+                    if (activatedCount % batchPerFrame == 0 && i + 1 < room.prebakedMonsters.Count)
+                        yield return null;
+                }
+
+                // Honor Abyss Director dynamic extra mob delta if active
+                int extraDelta = dir != null ? dir.ExtraMonsterDelta : 0;
+                if (extraDelta > 0 && (room.type == RoomType.Combat || room.type == RoomType.Elite))
+                {
+                    string extraId = room.type == RoomType.Elite ? "GoblinArcher" : "Skeleton";
+                    for (int e = 0; e < extraDelta; e++)
+                    {
+                        var extra = SpawnMonsterAt(GameDB.Enemies[extraId], RandomPointInRoom(room, 3.8f), floor, false, false, false,
+                            parent: room.roomRoot != null ? room.roomRoot : transform);
+                        room.activeMonsters.Add(extra);
+                    }
+                }
+
+                room.spawningInProgress = false;
+                CoopDungeonSync.Instance?.HostBroadcastRoomActivated(idx, room.activeMonsters);
+                yield break;
+            }
+
+            var orders = BuildEncounterOrders(room, forPrebake: false);
 
             // Spawn at most 2 monsters per frame so entering a 6-9 mob room never freezes a single frame!
-            const int batchPerFrame = 2;
             for (int i = 0; i < orders.Count; i++)
             {
                 var o = orders[i];
@@ -811,6 +1364,28 @@ namespace AbyssGame
 
             room.spawningInProgress = false;
             CoopDungeonSync.Instance?.HostBroadcastRoomActivated(idx, room.activeMonsters);
+        }
+
+        private void ShowRoomEncounterBanner(DungeonRoomRuntime room)
+        {
+            switch (room.type)
+            {
+                case RoomType.Treasure:
+                    ShowBanner("PHÒNG KHO BÁU CỔ ĐẠI! Đánh bại Hộ Vệ Hầm Mộ để mở 2 Rương Cổ Vật!", 3.8f);
+                    break;
+                case RoomType.Elite:
+                    ShowBanner("CHẠM TRÁN QUÁI TINH ANH: DARK KNIGHT & DEMON!", 3.2f);
+                    break;
+                case RoomType.Puzzle:
+                    ShowBanner("PHÒNG GIẢI ĐỐ: Thắp sáng cả 3 Trụ Ấn Phong Cổ [Phím F] & tiêu diệt Kẻ Canh Giữ!", 4f);
+                    break;
+                case RoomType.MiniBoss:
+                    ShowBanner("MINI BOSS XUẤT HIỆN: ANCIENT CRYSTAL GOLEM!", 3.5f);
+                    break;
+                case RoomType.Boss:
+                    ShowBanner("BOSS CUỐI: ABYSSAL KNIGHT — CHIẾN BINH VỰC THẲM!", 4.5f);
+                    break;
+            }
         }
 
         public void ApplyClientRoomActivated(int idx, NetMonsterSpawn[] spawns)
@@ -899,13 +1474,13 @@ namespace AbyssGame
                 && pos.z >= rm.center.z - hz && pos.z <= rm.center.z + hz;
         }
 
-        private List<PendingMonsterOrder> BuildEncounterOrders(DungeonRoomRuntime room)
+        private List<PendingMonsterOrder> BuildEncounterOrders(DungeonRoomRuntime room, bool forPrebake = false)
         {
             var orders = new List<PendingMonsterOrder>(10);
-            var dir = AbyssDirectorAI.Instance;
+            var dir = forPrebake ? null : AbyssDirectorAI.Instance;
             int delta = dir != null ? dir.ExtraMonsterDelta : 0;
 
-            if (dir != null && dir.SpawnBonusHealingShrine && room.type != RoomType.Entrance)
+            if (!forPrebake && dir != null && dir.SpawnBonusHealingShrine && room.type != RoomType.Entrance)
             {
                 WorldHealingShrine.Create(transform, room.center + new Vector3(-room.width * 0.32f, 0f, -room.length * 0.28f));
             }
@@ -922,7 +1497,8 @@ namespace AbyssGame
                         {
                             string id = pool[i % pool.Length];
                             bool bonusElite = (dir != null && dir.PromoteBonusElite && i == count - 1);
-                            orders.Add(new PendingMonsterOrder { def = GameDB.Enemies[id], pos = RandomPointInRoom(room, 3.5f), elite = bonusElite });
+                            Vector3 pos = forPrebake ? DeterministicCombatPointInRoom(room, i, count) : RandomPointInRoom(room, 3.5f);
+                            orders.Add(new PendingMonsterOrder { def = GameDB.Enemies[id], pos = pos, elite = bonusElite });
                         }
                         break;
                     }
@@ -931,7 +1507,7 @@ namespace AbyssGame
                     {
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonWarrior"], pos = room.center + new Vector3(1.5f, 0f, 0f), elite = true });
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonMage"], pos = room.center + new Vector3(4.0f, 0f, 2.2f) });
-                        ShowBanner("PHÒNG KHO BÁU CỔ ĐẠI! Đánh bại Hộ Vệ Hầm Mộ để mở 2 Rương Cổ Vật!", 3.8f);
+                        if (!forPrebake) ShowBanner("PHÒNG KHO BÁU CỔ ĐẠI! Đánh bại Hộ Vệ Hầm Mộ để mở 2 Rương Cổ Vật!", 3.8f);
                         break;
                     }
 
@@ -943,7 +1519,7 @@ namespace AbyssGame
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonMage"], pos = room.center + new Vector3(0f, 0f, 5.5f) });
                         if (delta > 0)
                             orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["GoblinArcher"], pos = RandomPointInRoom(room, 4f) });
-                        ShowBanner("CHẠM TRÁN QUÁI TINH ANH: DARK KNIGHT & DEMON!", 3.2f);
+                        if (!forPrebake) ShowBanner("CHẠM TRÁN QUÁI TINH ANH: DARK KNIGHT & DEMON!", 3.2f);
                         break;
                     }
 
@@ -952,7 +1528,7 @@ namespace AbyssGame
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["ForestMonster"], pos = room.center + new Vector3(-4f, 0f, 2f) });
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["ForestMonster"], pos = room.center + new Vector3(4f, 0f, 2f) });
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonMage"], pos = room.center + new Vector3(0f, 0f, 5f) });
-                        ShowBanner("PHÒNG GIẢI ĐỐ: Thắp sáng cả 3 Trụ Ấn Phong Cổ [Phím F] & tiêu diệt Kẻ Canh Giữ!", 4f);
+                        if (!forPrebake) ShowBanner("PHÒNG GIẢI ĐỐ: Thắp sáng cả 3 Trụ Ấn Phong Cổ [Phím F] & tiêu diệt Kẻ Canh Giữ!", 4f);
                         break;
                     }
 
@@ -963,27 +1539,36 @@ namespace AbyssGame
                         orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["GoblinArcher"], pos = room.center + new Vector3(5.5f, 0f, 4.5f) });
                         if (delta >= 0)
                             orders.Add(new PendingMonsterOrder { def = GameDB.Enemies["SkeletonWarrior"], pos = room.center + new Vector3(0f, 0f, 0.5f) });
-                        ShowBanner("MINI BOSS XUẤT HIỆN: ANCIENT CRYSTAL GOLEM!", 3.5f);
+                        if (!forPrebake) ShowBanner("MINI BOSS XUẤT HIỆN: ANCIENT CRYSTAL GOLEM!", 3.5f);
                         break;
                     }
 
                 case RoomType.Boss:
                     {
                         orders.Add(new PendingMonsterOrder { def = GameDB.Boss, pos = room.center + new Vector3(0f, 0f, 5f), elite = true, isBoss = true });
-                        ShowBanner("BOSS CUỐI: ABYSSAL KNIGHT — CHIẾN BINH VỰC THẲM!", 4.5f);
+                        if (!forPrebake) ShowBanner("BOSS CUỐI: ABYSSAL KNIGHT — CHIẾN BINH VỰC THẲM!", 4.5f);
                         break;
                     }
             }
             return orders;
         }
 
-        public ActorUnit SpawnMonsterAt(EnemyDef def, Vector3 pos, int floor, bool elite, bool miniBoss, bool isBoss = false)
+        private static Vector3 DeterministicCombatPointInRoom(DungeonRoomRuntime r, int slotIdx, int total)
         {
-            var dir = AbyssDirectorAI.Instance;
+            float angle = (slotIdx / (float)Mathf.Max(1, total)) * Mathf.PI * 2f + 0.35f;
+            float rx = Mathf.Min(4.8f, r.width * 0.24f);
+            float rz = Mathf.Min(4.5f, r.length * 0.24f);
+            return r.center + new Vector3(Mathf.Cos(angle) * rx, 0f, Mathf.Sin(angle) * rz + 1.2f);
+        }
+
+        public ActorUnit SpawnMonsterAt(EnemyDef def, Vector3 pos, int floor, bool elite, bool miniBoss, bool isBoss = false, Transform parent = null, bool forPrebake = false)
+        {
+            var dir = forPrebake ? null : AbyssDirectorAI.Instance;
             float hpM = dir != null ? dir.HpMultiplier : 1f;
             float atkM = dir != null ? dir.AtkMultiplier : 1f;
 
             var go = new GameObject("Monster_" + def.id);
+            if (parent != null) go.transform.SetParent(parent, false);
             go.transform.position = new Vector3(pos.x, 0f, pos.z);
             var unit = go.AddComponent<ActorUnit>();
             unit.InitMonster(def, floor, hpM, atkM, elite, miniBoss);
@@ -998,7 +1583,7 @@ namespace AbyssGame
                 ai.SpawnHome = go.transform.position;
             }
 
-            unit.OnKilled += HandleMonsterKilled;
+            if (!forPrebake) unit.OnKilled += HandleMonsterKilled;
             return unit;
         }
 
@@ -1318,73 +1903,6 @@ namespace AbyssGame
         }
     }
 
-    // ==================== 3D INTERACTIVE DUNGEON PROPS ====================
-
-    public class DungeonGate : MonoBehaviour
-    {
-        private Transform _bars;
-        private BoxCollider _blocker;
-        private bool _open = true;
-        private bool _pendingSlamDust = false;
-
-        public static DungeonGate Create(Transform parent, Vector3 pos, float width, float yRot = 0f)
-        {
-            var go = new GameObject("DungeonGate");
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(0f, yRot, 0f);
-
-            var g = go.AddComponent<DungeonGate>();
-            g._blocker = go.AddComponent<BoxCollider>();
-            g._blocker.center = new Vector3(0f, 2f, 0f);
-            g._blocker.size = new Vector3(width, 4f, 0.5f);
-
-            var barsRoot = new GameObject("Bars");
-            barsRoot.transform.SetParent(go.transform, false);
-            g._bars = barsRoot.transform;
-
-            ObjMeshLoader.SpawnPiece("IronPortcullis", barsRoot.transform,
-                Vector3.zero, Quaternion.identity, new Vector3(width / 5.05f, 1f, 1f),
-                PbrMaterialLibrary.WroughtIron(), addBoxCollider: false);
-
-            g.SetOpen(true, instant: true);
-            return g;
-        }
-
-        public bool IsOpen => _open;
-
-        public void SetOpen(bool open, bool instant = false)
-        {
-            _open = open;
-            if (!open && !instant)
-                _pendingSlamDust = true;
-            else if (open)
-                _pendingSlamDust = false;
-
-            if (_blocker != null) _blocker.enabled = !open;
-            if (instant && _bars != null)
-                _bars.localPosition = new Vector3(0f, open ? 3.85f : 0f, 0f);
-        }
-
-        private void Update()
-        {
-            if (_bars == null) return;
-            Vector3 target = new Vector3(0f, _open ? 3.85f : 0f, 0f);
-            _bars.localPosition = Vector3.MoveTowards(_bars.localPosition, target, 7.5f * Time.deltaTime);
-
-            if (_pendingSlamDust && !_open && _bars.localPosition.y <= 0.05f)
-            {
-                _pendingSlamDust = false;
-                var mgr = VFXManager.EnsureInstance();
-                if (mgr != null)
-                {
-                    mgr.SpawnVFX(VFXType.Env_GroundDustBurst, transform.position + Vector3.up * 0.05f, Quaternion.identity, 1.5f, null, null, 1.0f);
-                    mgr.SpawnVFX(VFXType.Env_EnvironmentalImpact, transform.position + Vector3.up * 0.04f, Quaternion.identity, 1.4f, null, null, 0.65f);
-                }
-            }
-        }
-    }
-
     public class LootOrbPickup : MonoBehaviour
     {
         public EquipItem Item;
@@ -1426,412 +1944,4 @@ namespace AbyssGame
             }
         }
     }
-
-    public class WorldTreasureChest : MonoBehaviour, IWorldInteractable
-    {
-        public Vector3 Position => transform.position;
-        public float InteractRadius => 3.2f;
-
-        private bool _unlocked = false;
-        private bool _opened = false;
-        private int _minRarity = 1;
-        private Transform _lid;
-        private Renderer _gemRenderer;
-
-        public static WorldTreasureChest Create(Transform parent, Vector3 pos, int minRarity)
-        {
-            var go = new GameObject("TreasureChest");
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-            go.transform.rotation = Quaternion.Euler(0f, 180f, 0f); // Front lock faces approaching player (-Z)
-
-            var wood = PbrMaterialLibrary.AgedOakWood();
-            var iron = PbrMaterialLibrary.WroughtIron();
-            var lockMat = PbrMaterialLibrary.AbyssalCrystal(new Color(0.85f, 0.16f, 0.22f), new Color(1f, 0.25f, 0.2f), 3.0f);
-
-            ObjMeshLoader.SpawnPiece("TreasureChest_IronboundBase", go.transform, Vector3.zero, Quaternion.identity, Vector3.one, wood, addBoxCollider: true);
-            var lidPivot = new GameObject("LidPivot");
-            lidPivot.transform.SetParent(go.transform, false);
-            lidPivot.transform.localPosition = new Vector3(0f, 0.54f, -0.38f);
-            ObjMeshLoader.SpawnPiece("TreasureChest_IronboundLid", lidPivot.transform, Vector3.zero, Quaternion.identity, Vector3.one, iron, addBoxCollider: false);
-            var gem = CharacterVisualFactory.Prim(PrimitiveType.Sphere, "LockGem", go.transform, new Vector3(0f, 0.44f, 0.43f), Vector3.one * 0.18f, lockMat);
-
-            var chest = go.AddComponent<WorldTreasureChest>();
-            chest._minRarity = minRarity;
-            chest._lid = lidPivot.transform;
-            chest._gemRenderer = gem.GetComponent<Renderer>();
-            HeroPlayerInput.Interactables.Add(chest);
-            return chest;
-        }
-
-        public void UnlockChest()
-        {
-            _unlocked = true;
-            if (_gemRenderer != null)
-                _gemRenderer.sharedMaterial = PbrMaterialLibrary.AbyssalCrystal(new Color(0.18f, 0.92f, 0.42f), new Color(0.35f, 1f, 0.55f), 3.2f);
-        }
-
-        public bool CanInteract() => _unlocked && !_opened;
-        public string GetPrompt() => "[F] Mở Rương Kho Báu";
-
-        public void Interact(ActorUnit user)
-        {
-            if (!_unlocked || _opened) return;
-            _opened = true;
-            if (_lid != null) _lid.localRotation = Quaternion.Euler(-65f, 0f, 0f);
-            GameAudio.I.PlaySfx(GameSfx.Loot, 1f);
-
-            int floor = GameSession.I.Profile.selectedFloor;
-            if (DungeonWorldBuilder.Instance != null)
-                DungeonWorldBuilder.Instance.AwardExpAndGold(45 * floor, 40 * floor);
-
-            for (int i = 0; i < 2; i++)
-            {
-                EquipItem it = LootRoller.RollItem(floor, _minRarity, 0.25f);
-                LootOrbPickup.Spawn(transform.position + new Vector3((i == 0 ? -0.7f : 0.7f), 0f, 0.9f), it);
-            }
-            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 0.8f, new Color(1f, 0.85f, 0.25f), 2.2f, 0.5f);
-        }
-    }
-
-    public class WorldHealingShrine : MonoBehaviour, IWorldInteractable
-    {
-        public Vector3 Position => transform.position;
-        public float InteractRadius => 3.2f;
-        private bool _used = false;
-        private Transform _orb;
-        private GameObject _idleEnergyVfx;
-        private GameObject _idleRunesVfx;
-
-        public static WorldHealingShrine Create(Transform parent, Vector3 pos)
-        {
-            var go = new GameObject("HealingShrine");
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-
-            var stone = PbrMaterialLibrary.GothicStone(new Color(0.76f, 0.84f, 0.78f));
-            var heal = PbrMaterialLibrary.AbyssalCrystal(new Color(0.16f, 0.85f, 0.46f), new Color(0.32f, 1.0f, 0.62f), 2.8f);
-
-            ObjMeshLoader.SpawnPiece("HealingShrinePedestal", go.transform, Vector3.zero, Quaternion.identity, Vector3.one * 0.95f, stone, addBoxCollider: true);
-            var orb = ObjMeshLoader.SpawnPiece("AbyssalCrystalCluster", go.transform, new Vector3(0f, 2.15f, 0f), Quaternion.identity, Vector3.one * 0.32f, heal, addBoxCollider: false);
-
-            var sh = go.AddComponent<WorldHealingShrine>();
-            sh._orb = orb.transform;
-
-            if (Application.isPlaying)
-            {
-                var mgr = VFXManager.EnsureInstance();
-                if (mgr != null)
-                {
-                    Color healTint = new Color(0.26f, 0.92f, 0.56f, 1f);
-                    sh._idleEnergyVfx = mgr.SpawnLoopingVFX(VFXType.Env_MagicalEnergy, go.transform, new Vector3(0f, 1.1f, 0f), Quaternion.identity, healTint, 0.85f);
-                    sh._idleRunesVfx = mgr.SpawnLoopingVFX(VFXType.Env_FloatingRunes, go.transform, new Vector3(0f, 0.8f, 0f), Quaternion.identity, healTint, 0.85f);
-                }
-            }
-
-            HeroPlayerInput.Interactables.Add(sh);
-            return sh;
-        }
-
-        private void Update()
-        {
-            if (_orb != null && !_used)
-            {
-                _orb.localPosition = new Vector3(0f, 2.15f + Mathf.Sin(Time.time * 2.8f) * 0.10f, 0f);
-                _orb.Rotate(0f, 45f * Time.deltaTime, 0f, Space.World);
-            }
-        }
-
-        public bool CanInteract() => !_used;
-        public string GetPrompt() => "[F] Cầu nguyện Đài Hồi Phục (+70% HP & Mana cả đội)";
-
-        public void Interact(ActorUnit user)
-        {
-            if (_used) return;
-            _used = true;
-            if (_orb != null) _orb.gameObject.SetActive(false);
-
-            var mgr = VFXManager.EnsureInstance();
-            if (mgr != null)
-            {
-                if (_idleEnergyVfx != null) { mgr.ReleaseVFX(VFXType.Env_MagicalEnergy, _idleEnergyVfx); _idleEnergyVfx = null; }
-                if (_idleRunesVfx != null) { mgr.ReleaseVFX(VFXType.Env_FloatingRunes, _idleRunesVfx); _idleRunesVfx = null; }
-                mgr.SpawnVFX(VFXType.Env_AncientAltarActivation, transform.position, Quaternion.identity, 2.2f, new Color(0.32f, 1.0f, 0.62f, 1f), null, 1.0f);
-                mgr.SpawnVFX(VFXType.Env_GroundDustBurst, transform.position + Vector3.up * 0.05f, Quaternion.identity, 1.5f, null, null, 0.85f);
-            }
-
-            GameAudio.I.PlaySfx(GameSfx.Heal, 1f);
-
-            foreach (var u in ActorUnit.AllUnits)
-            {
-                if (u.Team == Team.Hero && !u.IsDead)
-                {
-                    if (u.IsDowned) u.Revive(0.7f);
-                    else
-                    {
-                        u.ReceiveHeal(u.MaxHp * 0.7f, user);
-                        u.Mana = Mathf.Min(u.MaxMana, u.Mana + u.MaxMana * 0.7f);
-                        u.CleanseDebuffs();
-                    }
-                }
-            }
-            GameSession.I.Profile.potions = Mathf.Min(8, GameSession.I.Profile.potions + 1);
-            GameSession.I.NotifyProfileChanged();
-            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, new Color(0.25f, 1f, 0.55f), 4f, 0.6f);
-        }
-    }
-
-    public class WorldRunePillar : MonoBehaviour, IWorldInteractable
-    {
-        public Vector3 Position => transform.position;
-        public float InteractRadius => 3.0f;
-        public bool Activated { get; private set; }
-        private int _index;
-        private Renderer _crystal;
-        private Action<WorldRunePillar> _onActivated;
-        private GameObject _idleGlowVfx;
-        private GameObject _idleRunesVfx;
-
-        public static WorldRunePillar Create(Transform parent, Vector3 pos, int idx, Action<WorldRunePillar> cb)
-        {
-            var go = new GameObject("RunePillar_" + idx);
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-
-            var stone = PbrMaterialLibrary.GothicStone(new Color(0.68f, 0.66f, 0.80f));
-            var unlitRune = PbrMaterialLibrary.AbyssalCrystal(new Color(0.20f, 0.48f, 0.95f), new Color(0.38f, 0.68f, 1.0f), 2.4f);
-
-            ObjMeshLoader.SpawnPiece("RunicPillarAltar", go.transform, Vector3.zero, Quaternion.identity, Vector3.one, stone, addBoxCollider: true);
-            var crys = ObjMeshLoader.SpawnPiece("AbyssalCrystalCluster", go.transform, new Vector3(0f, 1.92f, 0f), Quaternion.identity, Vector3.one * 0.36f, unlitRune, addBoxCollider: false);
-
-            var rp = go.AddComponent<WorldRunePillar>();
-            rp._index = idx;
-            rp._crystal = crys.GetComponentInChildren<Renderer>();
-            rp._onActivated = cb;
-
-            if (Application.isPlaying)
-            {
-                var mgr = VFXManager.EnsureInstance();
-                if (mgr != null)
-                {
-                    Color coldBlue = new Color(0.35f, 0.65f, 1.0f, 1f);
-                    rp._idleGlowVfx = mgr.SpawnLoopingVFX(VFXType.Env_CrystalGlow, go.transform, new Vector3(0f, 1.92f, 0f), Quaternion.identity, coldBlue, 0.8f);
-                    rp._idleRunesVfx = mgr.SpawnLoopingVFX(VFXType.Env_FloatingRunes, go.transform, new Vector3(0f, 1.15f, 0f), Quaternion.identity, coldBlue, 0.8f);
-                }
-            }
-
-            HeroPlayerInput.Interactables.Add(rp);
-            return rp;
-        }
-
-        private void Update()
-        {
-            if (_crystal != null) _crystal.transform.Rotate(0f, 65f * Time.deltaTime, 0f, Space.World);
-        }
-
-        public bool CanInteract() => !Activated;
-        public string GetPrompt() => $"[F] Thắp sáng Trụ Ấn Phong #{_index}";
-
-        public void Interact(ActorUnit user)
-        {
-            if (Activated) return;
-            Activated = true;
-            if (_crystal != null)
-            {
-                var litMat = PbrMaterialLibrary.AbyssalCrystal(new Color(1f, 0.78f, 0.22f), new Color(1f, 0.90f, 0.35f), 3.6f);
-                foreach (var r in _crystal.transform.root == transform ? GetComponentsInChildren<Renderer>() : new[] { _crystal })
-                {
-                    if (r.gameObject.name != "RunicPillarAltar" && r.transform.parent != transform)
-                        r.sharedMaterial = litMat;
-                }
-                _crystal.sharedMaterial = litMat;
-            }
-
-            var mgr = VFXManager.EnsureInstance();
-            if (mgr != null)
-            {
-                if (_idleGlowVfx != null) { mgr.ReleaseVFX(VFXType.Env_CrystalGlow, _idleGlowVfx); _idleGlowVfx = null; }
-                if (_idleRunesVfx != null) { mgr.ReleaseVFX(VFXType.Env_FloatingRunes, _idleRunesVfx); _idleRunesVfx = null; }
-                mgr.SpawnVFX(VFXType.Env_AncientAltarActivation, transform.position, Quaternion.identity, 2.2f, EnvironmentVfxFactory.AntiqueGold, null, 0.95f);
-                mgr.SpawnLoopingVFX(VFXType.Env_FloatingRunes, transform, new Vector3(0f, 1.4f, 0f), Quaternion.identity, EnvironmentVfxFactory.AntiqueGold, 0.9f);
-            }
-
-            if (user != null) user.AddShield(user.MaxHp * 0.15f);
-            CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up * 1.8f, new Color(1f, 0.85f, 0.25f), 2.5f, 0.5f);
-            _onActivated?.Invoke(this);
-        }
-    }
-
-    public class WorldDungeonTrap : MonoBehaviour
-    {
-        private bool _fireTrap;
-        private float _timer;
-        private Transform _hazardVisual;
-        private bool _telegraphTriggered;
-
-        public static WorldDungeonTrap Create(Transform parent, Vector3 pos, bool fireTrap)
-        {
-            var go = new GameObject(fireTrap ? "FireTrap" : "SpikeTrap");
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-
-            ObjMeshLoader.SpawnPiece("SpikeTrapPlate", go.transform,
-                Vector3.zero, Quaternion.identity, Vector3.one,
-                PbrMaterialLibrary.WroughtIron(), addBoxCollider: false);
-
-            var hazardHolder = new GameObject("Hazard");
-            hazardHolder.transform.SetParent(go.transform, false);
-
-            if (fireTrap)
-            {
-                for (int i = 0; i < 4; i++)
-                {
-                    float x = (i % 2 == 0) ? -0.58f : 0.58f;
-                    float z = (i < 2) ? -0.58f : 0.58f;
-                    ModularDungeonArchitect.SpawnFlameVisual(hazardHolder.transform,
-                        new Vector3(x, 0.42f, z), new Vector3(0.65f, 1.05f, 0.65f),
-                        new Color(1f, 0.38f, 0.08f), new Color(1f, 0.90f, 0.45f));
-                }
-            }
-            else
-            {
-                ObjMeshLoader.SpawnPiece("SpikeCluster", hazardHolder.transform,
-                    Vector3.zero, Quaternion.identity, Vector3.one,
-                    PbrMaterialLibrary.WroughtIron(), addBoxCollider: false);
-            }
-            hazardHolder.SetActive(false);
-
-            var tr = go.AddComponent<WorldDungeonTrap>();
-            tr._fireTrap = fireTrap;
-            tr._hazardVisual = hazardHolder.transform;
-            tr._timer = UnityEngine.Random.Range(0f, 3f);
-            return tr;
-        }
-
-        private void Update()
-        {
-            _timer += Time.deltaTime;
-            float cycle = _timer % 3.6f;
-
-            if (cycle < 2.0f)
-            {
-                _telegraphTriggered = false;
-            }
-            else if (!_telegraphTriggered && cycle >= 2.05f && cycle <= 2.60f)
-            {
-                _telegraphTriggered = true;
-                var mgr = VFXManager.EnsureInstance();
-                if (mgr != null)
-                {
-                    Color warnCol = _fireTrap ? new Color(1f, 0.48f, 0.14f, 1f) : EnvironmentVfxFactory.AntiqueGold;
-                    mgr.SpawnVFX(VFXType.Env_TrapActivation, transform.position + Vector3.up * 0.04f, Quaternion.identity, 0.85f, warnCol, null, 1.0f);
-                }
-            }
-
-            bool active = cycle > 2.6f;
-            if (_hazardVisual != null && _hazardVisual.gameObject.activeSelf != active)
-            {
-                _hazardVisual.gameObject.SetActive(active);
-                if (active)
-                {
-                    SpawnTrapTriggerVfx();
-                    TriggerTrapDamage();
-                }
-            }
-        }
-
-        private void SpawnTrapTriggerVfx()
-        {
-            var mgr = VFXManager.EnsureInstance();
-            if (mgr == null) return;
-            Vector3 p = transform.position + Vector3.up * 0.06f;
-            if (_fireTrap)
-            {
-                mgr.SpawnVFX(VFXType.Env_FireExplosion, p, Quaternion.identity, 1.9f, null, null, 0.72f);
-                mgr.SpawnVFX(VFXType.Env_TrapFire, p, Quaternion.identity, 1.05f, null, null, 0.95f);
-                mgr.SpawnVFX(VFXType.Env_BlackFireSmoke, p + Vector3.up * 0.35f, Quaternion.identity, 1.8f, null, null, 0.75f);
-            }
-            else
-            {
-                mgr.SpawnVFX(VFXType.Env_EnvironmentalImpact, p, Quaternion.identity, 1.6f, null, null, 0.65f);
-                mgr.SpawnVFX(VFXType.Env_StoneDebris, p + Vector3.up * 0.12f, Quaternion.identity, 1.8f, null, null, 0.75f);
-                mgr.SpawnVFX(VFXType.Env_GroundDustBurst, p, Quaternion.identity, 1.4f, null, null, 0.85f);
-            }
-        }
-
-        private void TriggerTrapDamage()
-        {
-            for (int i = ActorUnit.AllUnits.Count - 1; i >= 0; i--)
-            {
-                var u = ActorUnit.AllUnits[i];
-                if (u != null && u.Team == Team.Hero && !u.IsDead && !u.IsDowned)
-                {
-                    Vector2 flatTrap = new Vector2(transform.position.x, transform.position.z);
-                    Vector2 flatHero = new Vector2(u.transform.position.x, u.transform.position.z);
-                    if (Vector2.Distance(flatTrap, flatHero) <= 1.55f)
-                    {
-                        if (u.transform.position.y >= 0.52f)
-                        {
-                            CharacterVisualFactory.SpawnFloatingText(u.transform.position + Vector3.up * 1.9f, "NHẢY QUA!", new Color(0.55f, 1f, 0.78f), 0.85f);
-                            continue;
-                        }
-                        u.ReceiveHit(u.MaxHp * 0.10f, false, null);
-                        if (_fireTrap) u.ApplyStatus(StatusType.Burn, 3f, 12f, null);
-                    }
-                }
-            }
-        }
-    }
-
-    public class WorldExitPortal : MonoBehaviour, IWorldInteractable
-    {
-        public Vector3 Position => transform.position;
-        public float InteractRadius => 3.5f;
-        private string _prompt;
-        private Action _onEnter;
-        private Transform _ring;
-
-        public static WorldExitPortal Create(Transform parent, Vector3 pos, string prompt, Action onEnter)
-        {
-            var go = new GameObject("VictoryPortal");
-            go.transform.SetParent(parent, false);
-            go.transform.position = pos;
-
-            Color col = new Color(0.55f, 0.25f, 1f);
-            ObjMeshLoader.SpawnPiece("AbyssalPortal", go.transform, Vector3.zero, Quaternion.identity, Vector3.one, PbrMaterialLibrary.GothicStone(), addBoxCollider: false);
-            var ring = ObjMeshLoader.SpawnPiece("EscapeFloorPortal", go.transform, new Vector3(0f, 0.02f, 0f), Quaternion.identity, Vector3.one * 1.05f,
-                PbrMaterialLibrary.AbyssalCrystal(col * 0.85f, col * 1.5f, 2.8f), addBoxCollider: false);
-
-            var l = go.AddComponent<Light>();
-            l.type = LightType.Point;
-            l.color = col;
-            l.range = 12f;
-            l.intensity = 2.5f;
-
-            var p = go.AddComponent<WorldExitPortal>();
-            p._prompt = prompt;
-            p._onEnter = onEnter;
-            p._ring = ring.transform;
-
-            if (Application.isPlaying)
-            {
-                var mgr = VFXManager.EnsureInstance();
-                if (mgr != null)
-                    mgr.SpawnLoopingVFX(VFXType.Env_PortalParticles, go.transform, new Vector3(0f, 0.05f, 0f), Quaternion.identity, col, 1.15f);
-            }
-
-            HeroPlayerInput.Interactables.Add(p);
-            return p;
-        }
-
-        private void Update()
-        {
-            if (_ring != null) _ring.Rotate(0f, 80f * Time.deltaTime, 0f, Space.Self);
-        }
-
-        public bool CanInteract() => true;
-        public string GetPrompt() => _prompt;
-        public void Interact(ActorUnit user) => _onEnter?.Invoke();
-    }
 }
-

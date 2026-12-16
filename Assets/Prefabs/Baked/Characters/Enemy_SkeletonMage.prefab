@@ -1,0 +1,278 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1 &714271946602933238
+GameObject:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  serializedVersion: 6
+  m_Component:
+  - component: {fileID: 4286005692278426846}
+  - component: {fileID: 5545622808747033635}
+  - component: {fileID: 7612797361079836427}
+  - component: {fileID: 7651525466053867109}
+  m_Layer: 0
+  m_Name: Enemy_SkeletonMage
+  m_TagString: Untagged
+  m_Icon: {fileID: 0}
+  m_NavMeshLayer: 0
+  m_StaticEditorFlags: 0
+  m_IsActive: 1
+--- !u!4 &4286005692278426846
+Transform:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 714271946602933238}
+  m_LocalRotation: {x: 0, y: 0, z: 0, w: 1}
+  m_LocalPosition: {x: 32, y: 0, z: 40.2}
+  m_LocalScale: {x: 1, y: 1, z: 1}
+  m_ConstrainProportionsScale: 0
+  m_Children:
+  - {fileID: 3344991917736132555}
+  m_Father: {fileID: 0}
+  m_RootOrder: 0
+  m_LocalEulerAnglesHint: {x: 0, y: 0, z: 0}
+--- !u!114 &5545622808747033635
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 714271946602933238}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 97702ad37b1f1b240aba01178effc5cd, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  Team: 1
+  CombatFaction: 1
+  IsPvpFighter: 0
+  MovementLocked: 0
+  DisplayName: Skeleton Mage
+  IsLocalPlayer: 0
+  IsSummon: 0
+  IsElite: 0
+  IsMiniBoss: 0
+  IsBoss: 0
+  PartySlotIndex: -1
+  BuildIndex: 0
+  Level: 1
+  MaxHp: 1222
+  Hp: 1222
+  Shield: 0
+  MaxMana: 100
+  Mana: 100
+  Atk: 36
+  Def: 10
+  AtkSpeed: 0.3846154
+  CritChance: 0.05
+  CritDamage: 1.85
+  MoveSpeed: 3.4
+  Lifesteal: 0
+  CooldownReduction: 0
+  HealBonus: 0
+  AttackRange: 12
+  IsRanged: 1
+  MaxStamina: 100
+  Stamina: 100
+  IsSprinting: 0
+  IsWalking: 0
+  VisualBaseScale: 0.95
+  VisualBaseScaleVec: {x: 0.95, y: 0.95, z: 0.95}
+  WeaponRig: {fileID: 0}
+  IsDead: 0
+  IsDowned: 0
+  IsNetworkMirrored: 0
+  ReviveProgress: 0
+  IsInvincible: 0
+  InBearForm: 0
+  BasicAttackCd: 0
+  HeavyAttackCd: 0
+  DodgeCd: 0
+  ComboStep: 0
+  MaxPoise: 68
+  Poise: 68
+  IsStaggered: 0
+  TauntTarget: {fileID: 0}
+  Controller: {fileID: 7612797361079836427}
+  Anim: {fileID: 2194004367610564626}
+  MainVisual: {fileID: 192233148860958750}
+  BearVisual: {fileID: 0}
+  _hasPrebakedVisual: 1
+  _bakedClassId: -1
+  _bakedBuildId: 0
+  _bakedEnemyId: SkeletonMage
+--- !u!143 &7612797361079836427
+CharacterController:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 714271946602933238}
+  m_Material: {fileID: 0}
+  m_IsTrigger: 0
+  m_Enabled: 1
+  serializedVersion: 2
+  m_Height: 2
+  m_Radius: 0.48
+  m_SlopeLimit: 45
+  m_StepOffset: 0.42
+  m_SkinWidth: 0.03
+  m_MinMoveDistance: 0
+  m_Center: {x: 0, y: 1, z: 0}
+--- !u!114 &7651525466053867109
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 714271946602933238}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: d1e8c7fbb1b68724aa1e2947c42c5ceb, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  State: 0
+  CurrentTarget: {fileID: 0}
+  SpawnHome: {x: 32, y: 0, z: 40.2}
+  RoomHalfExtent: 12
+--- !u!1001 &8956158024607024695
+PrefabInstance:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Modification:
+    m_TransformParent: {fileID: 4286005692278426846}
+    m_Modifications:
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_RootOrder
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalScale.x
+      value: 0.95
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalScale.y
+      value: 0.95
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalScale.z
+      value: 0.95
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalPosition.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalPosition.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalPosition.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalRotation.w
+      value: 1
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalRotation.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalRotation.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalRotation.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.x
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.y
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_LocalEulerAnglesHint.z
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 9142405384892239401, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+        type: 3}
+      propertyPath: m_Name
+      value: Visual_SkeletonMage
+      objectReference: {fileID: 0}
+    m_RemovedComponents: []
+  m_SourcePrefab: {fileID: 100100000, guid: 4f7090addbd403f45b901ca6e06f8ef6, type: 3}
+--- !u!1 &192233148860958750 stripped
+GameObject:
+  m_CorrespondingSourceObject: {fileID: 9142405384892239401, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+    type: 3}
+  m_PrefabInstance: {fileID: 8956158024607024695}
+  m_PrefabAsset: {fileID: 0}
+--- !u!114 &7509504412745092595
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 192233148860958750}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 7c9a4c67b79366644a8246a37d7caf16, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+  _root: {fileID: 5855433853997224039}
+  _animator: {fileID: 2194004367610564626}
+  _customConstruct: 0
+  _baseLocalPos: {x: 0, y: 0, z: 0}
+  _baseLocalRot: {x: -0, y: -0, z: -0, w: 1}
+--- !u!114 &7471550281482487848
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 192233148860958750}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 262ccaee38243f94db532f3ecb1209a2, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: 
+--- !u!95 &2194004367610564626 stripped
+Animator:
+  m_CorrespondingSourceObject: {fileID: 7077408036865840677, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+    type: 3}
+  m_PrefabInstance: {fileID: 8956158024607024695}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &3344991917736132555 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 5918123710308530684, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+    type: 3}
+  m_PrefabInstance: {fileID: 8956158024607024695}
+  m_PrefabAsset: {fileID: 0}
+--- !u!4 &5855433853997224039 stripped
+Transform:
+  m_CorrespondingSourceObject: {fileID: 3244848292789114448, guid: 4f7090addbd403f45b901ca6e06f8ef6,
+    type: 3}
+  m_PrefabInstance: {fileID: 8956158024607024695}
+  m_PrefabAsset: {fileID: 0}

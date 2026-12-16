@@ -12,19 +12,24 @@ namespace AbyssGame
     /// </summary>
     public class VisualShowcaseSceneView : MonoBehaviour
     {
-        private ActorUnit _hero;
+        [SerializeField] private ActorUnit _hero;
+        [SerializeField] private Transform _hallRoot;
         private bool _cinematicMode = true;
         private float _cineAngle;
-        private Canvas _hudCanvas;
-        private Text _biomeLabel;
-        private Text _modeLabel;
+        [SerializeField] private Canvas _hudCanvas;
+        [SerializeField] private Text _biomeLabel;
+        [SerializeField] private Text _modeLabel;
+        [SerializeField] private Button _btnToggleCam;
+        [SerializeField] private Button _btnBack;
+        [SerializeField] private Button[] _biomeButtons = new Button[7];
 
         public void Build()
         {
             AbyssalPostProcessing.EnsureGlobalVolumeAndCameraSetup(transform);
             var atmo = BiomeAtmosphereController.EnsureOnScene(transform);
-            atmo.ApplyBiome(DungeonBiome.ForgottenTemple, instant: true);
-            GameAudio.I.PlayMusic(GameMusic.Dungeon);
+            if (!Application.isPlaying) atmo.ConfigureForPrebake(DungeonBiome.ForgottenTemple);
+            else atmo.ApplyBiome(DungeonBiome.ForgottenTemple, instant: true);
+            if (Application.isPlaying) GameAudio.I.PlayMusic(GameMusic.Dungeon);
 
             BuildCathedralNaveArchitecture();
             SpawnWalkableHero();
@@ -32,10 +37,45 @@ namespace AbyssGame
             ApplyCameraMode(true);
         }
 
+        public void BindPrebaked()
+        {
+            GameAudio.I.PlayMusic(GameMusic.Dungeon);
+            var atmo = BiomeAtmosphereController.EnsureOnScene(transform);
+            atmo.ApplyBiome(DungeonBiome.ForgottenTemple, instant: true);
+
+            if (_hallRoot != null)
+            {
+                ModularDungeonArchitect.AttachRuntimeAmbientVfxForPrebakedRoom(_hallRoot, new Vector3(0f, 0f, 14f), 24f, 36f, DungeonBiome.ForgottenTemple);
+                ModularDungeonArchitect.AttachRuntimeLightFixtureVfx(_hallRoot);
+            }
+
+            if (_hero != null)
+            {
+                var prof = GameSession.I.Profile;
+                _hero.InitHero(prof.selectedClass, prof.selectedBuild, prof.level, prof.heroName, true, 0);
+                if (_hero.GetComponent<HeroPlayerInput>() == null)
+                    _hero.gameObject.AddComponent<HeroPlayerInput>();
+            }
+
+            GameUIKit.RebindButton(_btnToggleCam, () => ApplyCameraMode(!_cinematicMode));
+            GameUIKit.RebindButton(_btnBack, () => GameSession.GoToScene("MainMenu"));
+            if (_biomeButtons != null)
+            {
+                for (int i = 0; i < _biomeButtons.Length; i++)
+                {
+                    int idx = i;
+                    GameUIKit.RebindButton(_biomeButtons[i], () => SwitchBiome((DungeonBiome)idx));
+                }
+            }
+
+            ApplyCameraMode(true);
+        }
+
         private void BuildCathedralNaveArchitecture()
         {
             var hall = new GameObject("CathedralShowcaseNave").transform;
             hall.SetParent(transform, false);
+            _hallRoot = hall;
 
             // Main Nave: 24m wide x 36m long, 6.2m tall vaulted hall
             Vector3 naveCenter = new Vector3(0f, 0f, 14f);
@@ -133,7 +173,7 @@ namespace AbyssGame
             {
                 var beam = GameObject.CreatePrimitive(PrimitiveType.Quad);
                 beam.name = "ClerestorySunShaft_" + i;
-                Destroy(beam.GetComponent<Collider>());
+                CharacterVisualFactory.SafeDestroy(beam.GetComponent<Collider>());
                 beam.transform.SetParent(parent, false);
                 beam.transform.position = new Vector3(-2.5f, 4.4f, zPositions[i]);
                 beam.transform.rotation = Quaternion.Euler(12f, 25f, -38f);
@@ -150,16 +190,17 @@ namespace AbyssGame
             var heroGo = new GameObject("ShowcaseHero");
             heroGo.transform.SetParent(transform, false);
             heroGo.transform.position = new Vector3(0f, 0f, 4.5f);
+            var prof = GameSession.SafeProfile;
             _hero = heroGo.AddComponent<ActorUnit>();
-            _hero.InitHero(GameSession.I.Profile.selectedClass, GameSession.I.Profile.selectedBuild,
-                GameSession.I.Profile.level, GameSession.I.Profile.heroName, true, 0);
+            _hero.InitHero(prof.selectedClass, prof.selectedBuild,
+                prof.level, prof.heroName, true, 0);
             heroGo.AddComponent<HeroPlayerInput>();
         }
 
         private void ApplyCameraMode(bool cinematic)
         {
             _cinematicMode = cinematic;
-            if (_hero != null && _hero.GetComponent<HeroPlayerInput>() is HeroPlayerInput hInp)
+            if (Application.isPlaying && _hero != null && _hero.GetComponent<HeroPlayerInput>() is HeroPlayerInput hInp)
                 hInp.enabled = !cinematic;
             if (Camera.main == null) return;
 
@@ -209,11 +250,11 @@ namespace AbyssGame
                 14, FontStyle.Normal, GameUIKit.ColMuted, TextAnchor.MiddleRight,
                 new Vector2(0.45f, 0f), new Vector2(0.74f, 1f), Vector2.zero, new Vector2(-12f, 0f));
 
-            GameUIKit.MakeButton("BtnToggleCam", top.transform, "Đổi Camera [C]", 14, GameUIKit.ColAccent, Color.white,
+            _btnToggleCam = GameUIKit.MakeButton("BtnToggleCam", top.transform, "Đổi Camera [C]", 14, GameUIKit.ColAccent, Color.white,
                 new Vector2(0.75f, 0.16f), new Vector2(0.87f, 0.84f), Vector2.zero, Vector2.zero,
                 () => ApplyCameraMode(!_cinematicMode));
 
-            GameUIKit.MakeButton("BtnBack", top.transform, "← Main Menu", 14, GameUIKit.ColCard, Color.white,
+            _btnBack = GameUIKit.MakeButton("BtnBack", top.transform, "← Main Menu", 14, GameUIKit.ColCard, Color.white,
                 new Vector2(0.88f, 0.16f), new Vector2(0.99f, 0.84f), Vector2.zero, Vector2.zero,
                 () => GameSession.GoToScene("MainMenu"));
 
@@ -227,12 +268,13 @@ namespace AbyssGame
                 "[5] Crystal", "[6] Forest", "[7] Boss Arena"
             };
 
+            _biomeButtons = new Button[7];
             for (int i = 0; i < 7; i++)
             {
                 int idx = i;
                 float a0 = i / 7f + 0.005f;
                 float a1 = (i + 1) / 7f - 0.005f;
-                GameUIKit.MakeButton("BiomeBtn_" + i, bot.transform, shortNames[i], 13, GameUIKit.ColCard, Color.white,
+                _biomeButtons[i] = GameUIKit.MakeButton("BiomeBtn_" + i, bot.transform, shortNames[i], 13, GameUIKit.ColCard, Color.white,
                     new Vector2(a0, 0.14f), new Vector2(a1, 0.86f), Vector2.zero, Vector2.zero,
                     () => SwitchBiome((DungeonBiome)idx));
             }
