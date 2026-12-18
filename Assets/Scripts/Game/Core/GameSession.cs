@@ -333,8 +333,12 @@ namespace AbyssGame
         public bool RoomCreated = false;
         public string RoomCode = "100001";
         public bool IsPvpDuelMode = false;
+        public int PvpTeamSize = 1; // 1 = Solo 1v1 (2 fighters), 2 = Team 2v2 (4 fighters: Slots 0-1 vs Slots 2-3)
         public int PvpBestOf = 3;
         public bool PvpBalancedStats = true;
+        public bool IsPvp2v2 => IsPvpDuelMode && PvpTeamSize >= 2;
+        public int PvpTotalSlots => IsPvpDuelMode ? (IsPvp2v2 ? 4 : 2) : 4;
+        public int GetPvpTeamForSlot(int slotIndex) => IsPvp2v2 ? (slotIndex < 2 ? 0 : 1) : (slotIndex == 0 ? 0 : 1);
         public string CurrentUsername { get; private set; } = "";
         public bool HasLoggedInAccount => !string.IsNullOrEmpty(CurrentUsername);
 
@@ -624,9 +628,16 @@ namespace AbyssGame
 
         public void SetPvpDuelMode(bool enabled)
         {
+            SetPvpMode(enabled, enabled ? Mathf.Clamp(PvpTeamSize, 1, 2) : 1);
+        }
+
+        public void SetPvpMode(bool enabled, int teamSize = 1)
+        {
             EnsureDefaultParty();
             IsPvpDuelMode = enabled;
-            if (enabled)
+            PvpTeamSize = enabled ? Mathf.Clamp(teamSize, 1, 2) : 1;
+
+            if (enabled && PvpTeamSize == 1)
             {
                 Party[0].active = true;
                 Party[0].isHuman = true;
@@ -646,10 +657,47 @@ namespace AbyssGame
                 Party[2].active = false;
                 Party[3].active = false;
             }
+            else if (enabled && PvpTeamSize == 2)
+            {
+                int[] fallbackClasses =
+                {
+                    Profile.selectedClass,
+                    (Profile.selectedClass + 9) % 10, // Partner (often support/complementary)
+                    (Profile.selectedClass + 2) % 10, // Enemy 1
+                    (Profile.selectedClass + 5) % 10  // Enemy 2
+                };
+                string[] botNames = { Profile.heroName, "Đồng Đội Vàng (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
+
+                for (int i = 0; i < 4; i++)
+                {
+                    if (Party[i] == null) Party[i] = new PartySlotInfo();
+                    Party[i].active = true;
+                    if (i == 0)
+                    {
+                        Party[i].isHuman = true;
+                        Party[i].playerName = Profile.heroName;
+                    }
+                    else if (!Party[i].isHuman)
+                    {
+                        Party[i].playerName = botNames[i];
+                        Party[i].classId = fallbackClasses[i];
+                        Party[i].buildId = 0;
+                        Party[i].level = Mathf.Max(20, Profile.level);
+                    }
+                    Party[i].ready = true;
+                }
+            }
             else
             {
-                if (!Party[1].isHuman && Party[1].playerName.Contains("Đấu Sĩ"))
-                    Party[1].playerName = "Lyra (AI)";
+                string[] coopBotNames = { Profile.heroName, "Lyra (AI)", "Kael (AI)", "Seraphina (AI)" };
+                for (int i = 1; i < 4; i++)
+                {
+                    if (Party[i] != null && !Party[i].isHuman &&
+                        (Party[i].playerName.Contains("Đấu Sĩ") || Party[i].playerName.Contains("Đồng Đội")))
+                    {
+                        Party[i].playerName = coopBotNames[i];
+                    }
+                }
                 SetPartySize(4);
                 return;
             }
@@ -674,7 +722,7 @@ namespace AbyssGame
                     n++;
                 }
             }
-            return n >= (IsPvpDuelMode ? 2 : 3);
+            return n >= (IsPvpDuelMode ? PvpTotalSlots : 3);
         }
 
         public void SelectLocalClass(int classId, int buildId)

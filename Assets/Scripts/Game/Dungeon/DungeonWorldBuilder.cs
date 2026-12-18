@@ -908,17 +908,24 @@ namespace AbyssGame
             atmo.ApplyBiome(DungeonBiome.BossArena, instant: true);
             PrewarmEnvironmentVfx();
 
+            bool is2v2 = GameSession.I != null && GameSession.I.IsPvp2v2;
+            int fighterCount = is2v2 ? 4 : 2;
             bool netActive = LanRoomBridge.IsLanActive;
-            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 1) : 0;
+            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, fighterCount - 1) : 0;
+            int localTeam = is2v2 ? (localSlot < 2 ? 0 : 1) : localSlot;
             bool balanced = GameSession.I.PvpBalancedStats;
 
             if (_pvpPartyRoot != null) _pvpPartyRoot.SetActive(true);
-            PartyUnits.Clear();
-            ActorUnit[] fighters = new ActorUnit[2];
-            Vector3[] spawnPts = { PvpDuelArenaController.SpawnPos0, PvpDuelArenaController.SpawnPos1 };
-            float[] spawnYaws = { 0f, 180f };
+            // Hide any unused prebaked PvP fighter slots
+            for (int k = fighterCount; k < _pvpFighters.Count; k++)
+                if (_pvpFighters[k] != null) _pvpFighters[k].gameObject.SetActive(false);
 
-            for (int i = 0; i < 2; i++)
+            PartyUnits.Clear();
+            var team0 = new List<ActorUnit>(2);
+            var team1 = new List<ActorUnit>(2);
+            string[] defaultBotNames = { GameSession.I.Profile.heroName, "Đồng Đội Vàng (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
+
+            for (int i = 0; i < fighterCount; i++)
             {
                 var slot = GameSession.I.Party[i];
                 if (slot == null)
@@ -927,7 +934,7 @@ namespace AbyssGame
                     {
                         active = true,
                         isHuman = (i == 0),
-                        playerName = i == 0 ? GameSession.I.Profile.heroName : "Đấu Sĩ Bóng Đêm (Bot)",
+                        playerName = is2v2 ? defaultBotNames[i] : (i == 0 ? GameSession.I.Profile.heroName : "Đấu Sĩ Bóng Đêm (Bot)"),
                         classId = (GameSession.I.Profile.selectedClass + i * 2) % 10,
                         buildId = 0,
                         level = 20,
@@ -935,6 +942,12 @@ namespace AbyssGame
                     };
                     GameSession.I.Party[i] = slot;
                 }
+
+                int teamIdx = is2v2 ? (i < 2 ? 0 : 1) : i;
+                Vector3 spawnPos = is2v2
+                    ? (teamIdx == 0 ? PvpDuelArenaController.SpawnPos2v2Team0[i] : PvpDuelArenaController.SpawnPos2v2Team1[i - 2])
+                    : (teamIdx == 0 ? PvpDuelArenaController.SpawnPos0 : PvpDuelArenaController.SpawnPos1);
+                float spawnYaw = teamIdx == 0 ? 0f : 180f;
 
                 bool isLocal = (i == localSlot);
                 string dispName = isLocal
@@ -948,6 +961,8 @@ namespace AbyssGame
                     var go = new GameObject($"PvpFighter_{i}_{dispName}");
                     if (_pvpPartyRoot != null) go.transform.SetParent(_pvpPartyRoot.transform, false);
                     unit = go.AddComponent<ActorUnit>();
+                    while (_pvpFighters.Count <= i) _pvpFighters.Add(null);
+                    _pvpFighters[i] = unit;
                 }
                 else
                 {
@@ -955,12 +970,12 @@ namespace AbyssGame
                 }
 
                 if (unit.Controller != null) unit.Controller.enabled = false;
-                unit.transform.position = spawnPts[i];
-                unit.transform.rotation = Quaternion.Euler(0f, spawnYaws[i], 0f);
+                unit.transform.position = spawnPos;
+                unit.transform.rotation = Quaternion.Euler(0f, spawnYaw, 0f);
                 if (unit.Controller != null) unit.Controller.enabled = true;
 
                 unit.InitHero(slot.classId, slot.buildId, lvl, dispName, isLocal, i);
-                unit.ConfigureForPvpDuel(faction: i, balancedStats: balanced, isEnemyOfLocal: !isLocal);
+                unit.ConfigureForPvpDuel(faction: teamIdx, balancedStats: balanced, isEnemyOfLocal: teamIdx != localTeam);
 
                 var oldInp = unit.GetComponent<HeroPlayerInput>();
                 var oldAi = unit.GetComponent<HeroPartyAI>();
@@ -1007,14 +1022,17 @@ namespace AbyssGame
                 }
 
                 PartyUnits.Add(unit);
-                fighters[i] = unit;
+                if (teamIdx == 0) team0.Add(unit);
+                else team1.Add(unit);
             }
 
-            CurrentObjective = "ĐẤU TRƯỜNG HUYẾT NGUYỆT 1 vs 1 — HẠ GỤC ĐỐI THỦ!";
+            CurrentObjective = is2v2
+                ? "ĐẤU TRƯỜNG HUYẾT NGUYỆT 2 vs 2 — ĐÁNH BẠI ĐỘI ĐỐI THỦ!"
+                : "ĐẤU TRƯỜNG HUYẾT NGUYỆT 1 vs 1 — HẠ GỤC ĐỐI THỦ!";
             if (_prebakedPvpArena == null)
                 _prebakedPvpArena = gameObject.AddComponent<PvpDuelArenaController>();
             _prebakedPvpArena.enabled = true;
-            _prebakedPvpArena.InitializeArena(this, fighters[0], fighters[1]);
+            _prebakedPvpArena.InitializeArena(this, team0, team1);
         }
 
         private void BuildAndStartPvpArena()
@@ -1027,15 +1045,18 @@ namespace AbyssGame
             atmo.ApplyBiome(DungeonBiome.BossArena, instant: true);
             PrewarmEnvironmentVfx();
 
+            bool is2v2 = GameSession.I != null && GameSession.I.IsPvp2v2;
+            int fighterCount = is2v2 ? 4 : 2;
             bool netActive = LanRoomBridge.IsLanActive;
-            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 1) : 0;
+            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, fighterCount - 1) : 0;
+            int localTeam = is2v2 ? (localSlot < 2 ? 0 : 1) : localSlot;
             bool balanced = GameSession.I.PvpBalancedStats;
 
-            ActorUnit[] fighters = new ActorUnit[2];
-            Vector3[] spawnPts = { PvpDuelArenaController.SpawnPos0, PvpDuelArenaController.SpawnPos1 };
-            float[] spawnYaws = { 0f, 180f };
+            var team0 = new List<ActorUnit>(2);
+            var team1 = new List<ActorUnit>(2);
+            string[] defaultBotNames = { GameSession.I.Profile.heroName, "Đồng Đội Vàng (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
 
-            for (int i = 0; i < 2; i++)
+            for (int i = 0; i < fighterCount; i++)
             {
                 var slot = GameSession.I.Party[i];
                 if (slot == null)
@@ -1044,7 +1065,7 @@ namespace AbyssGame
                     {
                         active = true,
                         isHuman = (i == 0),
-                        playerName = i == 0 ? GameSession.I.Profile.heroName : "Đấu Sĩ Bóng Đêm (Bot)",
+                        playerName = is2v2 ? defaultBotNames[i] : (i == 0 ? GameSession.I.Profile.heroName : "Đấu Sĩ Bóng Đêm (Bot)"),
                         classId = (GameSession.I.Profile.selectedClass + i * 2) % 10,
                         buildId = 0,
                         level = 20,
@@ -1053,6 +1074,12 @@ namespace AbyssGame
                     GameSession.I.Party[i] = slot;
                 }
 
+                int teamIdx = is2v2 ? (i < 2 ? 0 : 1) : i;
+                Vector3 spawnPos = is2v2
+                    ? (teamIdx == 0 ? PvpDuelArenaController.SpawnPos2v2Team0[i] : PvpDuelArenaController.SpawnPos2v2Team1[i - 2])
+                    : (teamIdx == 0 ? PvpDuelArenaController.SpawnPos0 : PvpDuelArenaController.SpawnPos1);
+                float spawnYaw = teamIdx == 0 ? 0f : 180f;
+
                 bool isLocal = (i == localSlot);
                 string dispName = isLocal
                     ? (string.IsNullOrWhiteSpace(GameSession.I.Profile.heroName) ? slot.playerName : GameSession.I.Profile.heroName)
@@ -1060,11 +1087,11 @@ namespace AbyssGame
                 int lvl = isLocal ? GameSession.I.Profile.level : Mathf.Max(1, slot.level);
 
                 var go = new GameObject($"PvpFighter_{i}_{dispName}");
-                go.transform.position = spawnPts[i];
-                go.transform.rotation = Quaternion.Euler(0f, spawnYaws[i], 0f);
+                go.transform.position = spawnPos;
+                go.transform.rotation = Quaternion.Euler(0f, spawnYaw, 0f);
                 var unit = go.AddComponent<ActorUnit>();
                 unit.InitHero(slot.classId, slot.buildId, lvl, dispName, isLocal, i);
-                unit.ConfigureForPvpDuel(faction: i, balancedStats: balanced, isEnemyOfLocal: !isLocal);
+                unit.ConfigureForPvpDuel(faction: teamIdx, balancedStats: balanced, isEnemyOfLocal: teamIdx != localTeam);
 
                 if (isLocal)
                 {
@@ -1074,6 +1101,7 @@ namespace AbyssGame
                     {
                         var cam = Camera.main.GetComponent<OrbitCamera3D>();
                         if (cam == null) cam = Camera.main.gameObject.AddComponent<OrbitCamera3D>();
+                        cam.enabled = true;
                         cam.Target = go.transform;
                     }
                 }
@@ -1096,12 +1124,15 @@ namespace AbyssGame
                 }
 
                 PartyUnits.Add(unit);
-                fighters[i] = unit;
+                if (teamIdx == 0) team0.Add(unit);
+                else team1.Add(unit);
             }
 
-            CurrentObjective = "ĐẤU TRƯỜNG HUYẾT NGUYỆT 1 vs 1 — HẠ GỤC ĐỐI THỦ!";
+            CurrentObjective = is2v2
+                ? "ĐẤU TRƯỜNG HUYẾT NGUYỆT 2 vs 2 — ĐÁNH BẠI ĐỘI ĐỐI THỦ!"
+                : "ĐẤU TRƯỜNG HUYẾT NGUYỆT 1 vs 1 — HẠ GỤC ĐỐI THỦ!";
             var arena = gameObject.AddComponent<PvpDuelArenaController>();
-            arena.InitializeArena(this, fighters[0], fighters[1]);
+            arena.InitializeArena(this, team0, team1);
         }
 
         private void Update()

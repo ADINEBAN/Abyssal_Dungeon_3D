@@ -88,6 +88,25 @@ namespace AbyssGame
         public float BasicAttackCd;
         public float HeavyAttackCd;
         public float DodgeCd;
+        public float CleanseCd;
+        public const float CleanseMaxCd = 16f;
+        public float CcImmuneTimer;
+        public bool IsCcImmune => CcImmuneTimer > 0f;
+        public bool IsBlocking { get; private set; }
+        public float GuardBreakLockTimer { get; private set; }
+        public const float GuardBreakMaxLock = 2.5f;
+        public const float PerfectParryWindowSec = 0.28f;
+        private float _blockElapsed;
+        private float _timedBlockRemaining;
+        private GameObject _guardWardVisual;
+        private Material _guardWardMat;
+        private Material _guardWardRimMat;
+        public bool IsPerfectParryWindow => IsBlocking && _blockElapsed <= PerfectParryWindowSec;
+
+        // PvP 3-Heal Limit (per round)
+        public const int MaxPvpHealsPerRound = 3;
+        public int PvpHealsRemaining { get; private set; } = MaxPvpHealsPerRound;
+
         public readonly float[] SkillCds = new float[4];
         public readonly float[] SkillMaxCds = new float[4];
 
@@ -147,6 +166,12 @@ namespace AbyssGame
         private void OnDisable()
         {
             AllUnits.Remove(this);
+        }
+
+        private void OnDestroy()
+        {
+            if (_guardWardMat != null) Destroy(_guardWardMat);
+            if (_guardWardRimMat != null) Destroy(_guardWardRimMat);
         }
 
         public bool IsEnemyOf(ActorUnit other)
@@ -403,6 +428,7 @@ namespace AbyssGame
         {
             CombatFaction = faction;
             IsPvpFighter = true;
+            PvpHealsRemaining = MaxPvpHealsPerRound;
             if (balancedStats && HeroClass != null)
             {
                 Level = 20;
@@ -484,6 +510,12 @@ namespace AbyssGame
             BasicAttackCd = 0f;
             HeavyAttackCd = 0f;
             DodgeCd = 0f;
+            CleanseCd = 0f;
+            CcImmuneTimer = 0f;
+            GuardBreakLockTimer = 0f;
+            _timedBlockRemaining = 0f;
+            SetBlocking(false, fromNetwork: true);
+            PvpHealsRemaining = MaxPvpHealsPerRound;
             _jumpCooldown = 0f;
             ComboStep = 0;
             for (int i = 0; i < 4; i++) SkillCds[i] = 0f;
@@ -803,7 +835,11 @@ namespace AbyssGame
             if (BasicAttackCd > 0f) BasicAttackCd -= dt;
             if (HeavyAttackCd > 0f) HeavyAttackCd -= dt;
             if (DodgeCd > 0f) DodgeCd -= dt;
+            if (CleanseCd > 0f) CleanseCd = Mathf.Max(0f, CleanseCd - dt);
+            if (CcImmuneTimer > 0f) CcImmuneTimer = Mathf.Max(0f, CcImmuneTimer - dt);
+            if (GuardBreakLockTimer > 0f) GuardBreakLockTimer = Mathf.Max(0f, GuardBreakLockTimer - dt);
             if (_jumpCooldown > 0f) _jumpCooldown -= dt;
+            UpdateGuardState(dt);
             if (_comboWindowTimer > 0f)
             {
                 _comboWindowTimer -= dt;
@@ -837,18 +873,18 @@ namespace AbyssGame
                 if (_bearFormTimer <= 0f) SetBearForm(false);
             }
 
-            // Passive mana, stamina & Druid out-of-combat regen
+            // Passive mana, stamina & Druid out-of-combat regen (disabled in PvP to strictly honor 3-heal PvP cap)
             if (!IsDead && !IsDowned && Team == Team.Hero)
             {
                 Mana = Mathf.Min(MaxMana, Mana + (8f + MaxMana * 0.025f) * dt);
-                if (HeroClass != null && HeroClass.id == 8)
+                if (HeroClass != null && HeroClass.id == 8 && !IsPvpFighter)
                     Hp = Mathf.Min(MaxHp, Hp + MaxHp * 0.008f * dt);
 
                 if (_staminaRegenDelay > 0f)
                 {
                     _staminaRegenDelay = Mathf.Max(0f, _staminaRegenDelay - dt);
                 }
-                else if (!IsSprinting)
+                else if (!IsSprinting && !IsBlocking)
                 {
                     Stamina = Mathf.Min(MaxStamina, Stamina + 30f * dt);
                 }
@@ -1042,7 +1078,7 @@ namespace AbyssGame
 
         public bool ApplyPoiseDamage(float poiseDmg, ActorUnit attacker)
         {
-            if (IsDead || IsDowned || IsStaggered || poiseDmg <= 0f || MaxPoise <= 0f) return false;
+            if (IsDead || IsDowned || IsStaggered || IsCcImmune || poiseDmg <= 0f || MaxPoise <= 0f) return false;
             // Heroes only stagger from massive Boss/MiniBoss blows in PvE; in 1v1 PvP both fighters can break each other's guard!
             if (Team == Team.Hero && !IsPvpFighter) return false;
 
@@ -1083,6 +1119,16 @@ namespace AbyssGame
         public void ApplyStatus(StatusType type, float duration, float power = 0f, ActorUnit source = null)
         {
             if (type == StatusType.None || IsDead) return;
+            bool isCcType = type == StatusType.Stun || type == StatusType.Freeze || type == StatusType.Slow || type == StatusType.Taunted;
+            if (isCcType && IsCcImmune)
+            {
+                CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.15f, "MIỄN KHỐNG!", new Color(0.55f, 0.96f, 1f), 0.72f);
+                return;
+            }
+            if (isCcType && IsBlocking)
+            {
+                return;
+            }
             if (HeroClass != null && source != null && source.HeroClass != null && source.HeroClass.id == 5 && source.BuildIndex == 1)
             {
                 // Mage Frost build: +50% freeze/slow duration
@@ -1113,9 +1159,219 @@ namespace AbyssGame
             TauntTarget = null;
         }
 
+        public bool HasAnyCrowdControlOrDebuff()
+        {
+            if (IsStaggered) return true;
+            for (int i = 0; i < Statuses.Count; i++)
+                if (GameDB.IsDebuff(Statuses[i].type)) return true;
+            return false;
+        }
+
+        public bool TryConsumePvpHealCharge(bool showWarning = true)
+        {
+            if (!IsPvpFighter) return true;
+            if (PvpHealsRemaining <= 0)
+            {
+                if (showWarning && IsLocalPlayer)
+                {
+                    GameAudio.I.PlaySfx(GameSfx.Click, 0.7f);
+                    CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.25f, "HẾT 3/3 LƯỢT HỒI MÁU PVP!", new Color(1f, 0.36f, 0.30f), 0.88f);
+                }
+                return false;
+            }
+            PvpHealsRemaining = Mathf.Max(0, PvpHealsRemaining - 1);
+            return true;
+        }
+
+        /// <summary>
+        /// Crowd-Control Cleanse Skill [C / 6]: usable EVEN WHILE Stunned, Frozen, or Staggered.
+        /// Strips all CC & debuffs, restores Poise, grants 1.5s Unstoppable CC Immunity + brief Speed burst.
+        /// </summary>
+        public bool TryCleanseCC()
+        {
+            if (IsDead || IsDowned || MovementLocked || CleanseCd > 0f) return false;
+
+            float effCd = Mathf.Max(11f, CleanseMaxCd * (1f - CooldownReduction * 0.5f));
+            CleanseCd = effCd;
+            IsStaggered = false;
+            _staggerTimer = 0f;
+            Poise = MaxPoise;
+            _knockbackVel = Vector3.zero;
+            CleanseDebuffs();
+            CcImmuneTimer = 1.55f;
+            ApplyStatus(StatusType.SpeedUp, 1.35f, 0f, this);
+
+            Vector3 burstPos = transform.position + Vector3.up * 1.15f;
+            Color cleanseCol = new Color(0.45f, 0.96f, 1.0f);
+            CharacterVisualFactory.SpawnBurst(burstPos, cleanseCol, 2.5f, 0.42f);
+            CharacterVisualFactory.SpawnBurst(burstPos, new Color(1f, 0.90f, 0.45f), 1.65f, 0.30f);
+            CombatFeelManager.I.SpawnShieldAegisBlock(burstPos, transform.rotation, cleanseCol, 1.15f);
+            GameAudio.I.PlaySfx(GameSfx.Shield, 0.88f);
+            GameAudio.I.PlaySfx(GameSfx.LevelUp, 0.52f);
+            CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.35f, "GIẢI KHỐNG CHẾ!", cleanseCol, 0.98f);
+
+            if (IsLocalPlayer && OrbitCamera3D.Instance != null)
+                OrbitCamera3D.Instance.PunchFov(2.4f, 0.22f);
+            if (Team == Team.Hero)
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.Cleanse, -1, transform.forward, transform.position);
+            return true;
+        }
+
+        /// <summary>
+        /// Active Guard / Perfect Parry Stance [Hold G]:
+        /// - First 0.28s = Perfect Parry (92% DR, +18 Stamina refund, staggers melee attacker!)
+        /// - Sustained Hold = Guard (65% DR, 75% KB resist, CC immune, drains 14 Stamina/s + stamina on hit)
+        /// </summary>
+        public void SetBlocking(bool active, bool fromNetwork = false)
+        {
+            if (active)
+            {
+                if (IsBlocking) return;
+                if (!fromNetwork)
+                {
+                    if (!CanAct() || GuardBreakLockTimer > 0f || IsInvincible) return;
+                    if (IsLocalPlayer && Stamina < 10f)
+                    {
+                        CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.15f, "KHÔNG ĐỦ THỂ LỰC ĐỠ!", new Color(1f, 0.55f, 0.35f), 0.72f);
+                        return;
+                    }
+                }
+                IsBlocking = true;
+                IsSprinting = false;
+                _blockElapsed = 0f;
+                EnsureGuardWardVisual();
+                if (_guardWardVisual != null) _guardWardVisual.SetActive(true);
+                UpdateGuardWardVisualTint();
+                if (!fromNetwork && Team == Team.Hero)
+                {
+                    GameAudio.I.PlaySfxVaried(GameSfx.Shield, 0.48f, 0.05f, 1.18f);
+                    CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.BlockStart, -1, transform.forward, transform.position);
+                }
+            }
+            else
+            {
+                if (!IsBlocking) return;
+                IsBlocking = false;
+                _blockElapsed = 0f;
+                _timedBlockRemaining = 0f;
+                if (_guardWardVisual != null) _guardWardVisual.SetActive(false);
+                if (!fromNetwork && Team == Team.Hero)
+                    CoopDungeonSync.Instance?.NotifyLocalHeroAction(this, NetHeroActionKind.BlockEnd, -1, transform.forward, transform.position);
+            }
+        }
+
+        public void TriggerTimedGuard(float duration = 1.25f)
+        {
+            if (!CanAct() || GuardBreakLockTimer > 0f) return;
+            _timedBlockRemaining = Mathf.Max(_timedBlockRemaining, duration);
+            SetBlocking(true);
+        }
+
+        private void UpdateGuardState(float dt)
+        {
+            if (!IsBlocking) return;
+
+            if (IsDead || IsDowned || MovementLocked || IsCrowdControlled() || IsInvincible)
+            {
+                SetBlocking(false);
+                return;
+            }
+
+            _blockElapsed += dt;
+            if (_timedBlockRemaining > 0f)
+            {
+                _timedBlockRemaining -= dt;
+                if (_timedBlockRemaining <= 0f)
+                {
+                    SetBlocking(false);
+                    return;
+                }
+            }
+
+            if (!IsNetworkMirrored)
+            {
+                DrainStaminaContinuous(14f * dt);
+                if (Stamina <= 0.5f)
+                {
+                    SetBlocking(false);
+                    GuardBreakLockTimer = 1.2f;
+                    if (IsLocalPlayer)
+                        CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.2f, "CẠN THỂ LỰC ĐỠ!", new Color(1f, 0.62f, 0.30f), 0.80f);
+                    return;
+                }
+            }
+
+            UpdateGuardWardVisualTint();
+        }
+
+        private void EnsureGuardWardVisual()
+        {
+            if (_guardWardVisual != null) return;
+            _guardWardVisual = new GameObject("GothicGuardWard");
+            _guardWardVisual.transform.SetParent(transform, false);
+            _guardWardVisual.transform.localPosition = new Vector3(0f, 1.08f, 0.64f);
+            _guardWardVisual.transform.localRotation = Quaternion.identity;
+
+            _guardWardMat = CharacterVisualFactory.MakeTransparentMat(
+                new Color(0.32f, 0.78f, 1.0f, 0.28f),
+                new Color(0.38f, 0.82f, 1.0f) * 0.85f);
+            _guardWardRimMat = CharacterVisualFactory.MakeTransparentMat(
+                new Color(1.0f, 0.84f, 0.36f, 0.72f),
+                new Color(1.0f, 0.86f, 0.40f) * 1.25f);
+
+            // Curved translucent Gothic Aegis kite-shield ward (center plate + diamond emblem + bronze-gold trim bars)
+            CharacterVisualFactory.Prim(PrimitiveType.Cube, "WardPlate", _guardWardVisual.transform,
+                Vector3.zero, new Vector3(1.12f, 1.28f, 0.05f), _guardWardMat, Quaternion.identity, keepCollider: false);
+            CharacterVisualFactory.Prim(PrimitiveType.Cube, "WardTopRim", _guardWardVisual.transform,
+                new Vector3(0f, 0.65f, 0.02f), new Vector3(1.18f, 0.07f, 0.07f), _guardWardRimMat, Quaternion.identity, keepCollider: false);
+            CharacterVisualFactory.Prim(PrimitiveType.Cube, "WardBotRim", _guardWardVisual.transform,
+                new Vector3(0f, -0.65f, 0.02f), new Vector3(0.92f, 0.07f, 0.07f), _guardWardRimMat, Quaternion.identity, keepCollider: false);
+            CharacterVisualFactory.Prim(PrimitiveType.Cube, "WardCrossV", _guardWardVisual.transform,
+                new Vector3(0f, 0f, 0.03f), new Vector3(0.08f, 1.18f, 0.06f), _guardWardRimMat, Quaternion.identity, keepCollider: false);
+            CharacterVisualFactory.Prim(PrimitiveType.Cube, "WardCrossH", _guardWardVisual.transform,
+                new Vector3(0f, 0.12f, 0.03f), new Vector3(0.98f, 0.08f, 0.06f), _guardWardRimMat, Quaternion.identity, keepCollider: false);
+            CharacterVisualFactory.Prim(PrimitiveType.Cube, "WardCrest", _guardWardVisual.transform,
+                new Vector3(0f, 0.12f, 0.045f), new Vector3(0.30f, 0.30f, 0.06f), _guardWardRimMat, Quaternion.Euler(0f, 0f, 45f), keepCollider: false);
+            _guardWardVisual.SetActive(false);
+        }
+
+        private void UpdateGuardWardVisualTint()
+        {
+            if (_guardWardVisual == null || _guardWardMat == null) return;
+            bool parry = IsPerfectParryWindow;
+            float pulse = 0.85f + 0.15f * Mathf.Sin(Time.time * (parry ? 28f : 7f));
+            Color plate = parry
+                ? new Color(1.0f, 0.88f, 0.36f, 0.46f * pulse)
+                : new Color(0.30f, 0.78f, 1.0f, 0.28f * pulse);
+            if (_guardWardMat.HasProperty("_BaseColor")) _guardWardMat.SetColor("_BaseColor", plate);
+            _guardWardMat.color = plate;
+            float s = parry ? 1.09f : 1.0f;
+            _guardWardVisual.transform.localScale = Vector3.one * s;
+        }
+
+        private void TriggerGuardBreak(ActorUnit attacker, Vector3 hitPt)
+        {
+            SetBlocking(false);
+            GuardBreakLockTimer = GuardBreakMaxLock;
+            IsStaggered = true;
+            _staggerTimer = 1.35f;
+            Poise = 0f;
+            if (_hitboxSweep != null) _hitboxSweep.CancelAllSweeps();
+
+            GameAudio.I.PlaySfx(GameSfx.GuardBreak, 0.95f);
+            CombatFeelManager.I.SpawnPoiseShatter(hitPt, new Color(1f, 0.52f, 0.22f));
+            CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.35f, "VỠ THẾ ĐỠ!", new Color(1f, 0.38f, 0.24f), 1.02f);
+
+            if (IsLocalPlayer && OrbitCamera3D.Instance != null)
+                OrbitCamera3D.Instance.Shake(0.30f, 0.24f);
+            if (attacker != null && attacker.IsLocalPlayer)
+                CombatFeelManager.I.TriggerHitStop(0.065f, 0.05f);
+        }
+
         public float EffectiveMoveSpeed()
         {
             float m = MoveSpeed;
+            if (IsBlocking) m *= 0.42f;
             if (HasStatus(StatusType.Slow)) m *= 0.58f;
             if (HasStatus(StatusType.SpeedUp) || HasStatus(StatusType.Rage)) m *= 1.25f;
             return m;
@@ -1190,6 +1446,7 @@ namespace AbyssGame
             if (!CanAct() || _jumpCooldown > 0f) return false;
             if (!IsGroundedUnit && _coyoteTimer <= 0f) return false;
             if (IsLocalPlayer && Stamina < 8f) return false;
+            if (IsBlocking) SetBlocking(false);
 
             if (IsLocalPlayer) ConsumeStamina(8f);
             _jumpCooldown = JumpMaxCd;
@@ -1207,6 +1464,7 @@ namespace AbyssGame
         {
             if (!CanAct() || DodgeCd > 0f) return false;
             if (IsLocalPlayer && !ConsumeStamina(18f)) return false;
+            if (IsBlocking) SetBlocking(false);
 
             IsSprinting = false;
             DodgeCd = 1.15f;
@@ -1322,6 +1580,7 @@ namespace AbyssGame
         public bool TryBasicAttack(Vector3 aimDir, Vector3 aimPoint)
         {
             if (!CanAct() || BasicAttackCd > 0f) return false;
+            if (IsBlocking) SetBlocking(false);
             IsSprinting = false;
 
             int step = (_comboWindowTimer > 0f) ? (ComboStep % 3) : 0;
@@ -1475,6 +1734,7 @@ namespace AbyssGame
         {
             if (!CanAct() || HeavyAttackCd > 0f || BasicAttackCd > 0.25f) return false;
             if (IsLocalPlayer && !ConsumeStamina(20f)) return false;
+            if (IsBlocking) SetBlocking(false);
 
             IsSprinting = false;
             ComboStep = 0;
@@ -1609,6 +1869,14 @@ namespace AbyssGame
             float cost = (HeroClass.id == 5) ? sk.mana * 0.9f : sk.mana; // Mage passive -10% mana
             if (Mana < cost) return false;
 
+            // Enforce strict PvP 3-heal cap on healing skills as well as potions
+            bool isHealSkill = sk.kind == SkillKind.HealAll || sk.kind == SkillKind.HealTarget || sk.kind == SkillKind.Revive || sk.status == StatusType.Regen;
+            if (IsPvpFighter && isHealSkill)
+            {
+                if (!TryConsumePvpHealCharge(showWarning: true)) return false;
+            }
+
+            if (IsBlocking) SetBlocking(false);
             IsSprinting = false;
             Mana -= cost;
             SkillCds[slot] = SkillMaxCds[slot];
@@ -2030,17 +2298,80 @@ namespace AbyssGame
                 : (target.transform.position + Vector3.up * (target.Controller != null ? target.Controller.height * 0.56f : 1.05f));
             Vector3 pushDir = attackVector.sqrMagnitude > 0.01f ? attackVector.normalized : transform.forward;
 
-            // Apply Knockback & Poise/Stagger Break
-            if (knockbackForce > 0.05f)
-                target.ApplyKnockback(pushDir, knockbackForce * (crit ? 1.25f : 1.0f));
-
+            // Active Guard / Perfect Parry Resolution (blocks frontal & side attacks; backstabs bypass guard)
+            bool guardActive = target.IsBlocking && !backstab;
+            bool perfectParry = guardActive && target.IsPerfectParryWindow;
             bool brokeGuard = false;
-            if (poiseDmg > 0f)
-                brokeGuard = target.ApplyPoiseDamage(poiseDmg * (crit ? 1.25f : 1.0f), this);
+            bool blockPreventedStatus = false;
+
+            if (perfectParry)
+            {
+                dmg *= 0.08f; // 92% damage reduction on Perfect Parry!
+                crit = false;
+                blockPreventedStatus = true;
+                target.Stamina = Mathf.Min(target.MaxStamina, target.Stamina + 18f);
+                target.Poise = target.MaxPoise;
+
+                Color parryGold = new Color(1.0f, 0.88f, 0.34f);
+                CombatFeelManager.I.SpawnShieldAegisBlock(hitPt, Quaternion.LookRotation(-pushDir), parryGold, 1.35f);
+                GameAudio.I.PlaySfxVaried(GameSfx.Shield, 0.92f, 0.04f, 1.38f);
+                CharacterVisualFactory.SpawnFloatingText(target.transform.position + Vector3.up * 2.35f, "PHẢN ĐÒN HOÀN HẢO!", parryGold, 1.02f);
+
+                // Counter-stagger melee attacker!
+                if (attackVector.magnitude <= 4.8f && !IsDead && !IsCcImmune)
+                {
+                    ApplyKnockback(-pushDir, 5.2f);
+                    ApplyPoiseDamage(45f, target);
+                    ApplyStatus(StatusType.Stun, 1.05f, 0f, target);
+                }
+                if (target.IsLocalPlayer || IsLocalPlayer)
+                {
+                    CombatFeelManager.I.TriggerHitStop(0.055f, 0.04f);
+                    if (OrbitCamera3D.Instance != null) OrbitCamera3D.Instance.Shake(0.20f, 0.16f);
+                }
+            }
+            else if (guardActive)
+            {
+                float blockedPortion = dmg * 0.65f;
+                dmg *= 0.35f; // 65% damage reduction while holding Guard
+                crit = false;
+                blockPreventedStatus = true;
+
+                float staCost = Mathf.Clamp((blockedPortion / Mathf.Max(1f, target.MaxHp)) * 95f, 10f, 28f)
+                    * (isHeavyOrFinisher ? 1.45f : 1.0f);
+                target.DrainStaminaContinuous(staCost);
+
+                Color guardCol = new Color(0.45f, 0.86f, 1.0f);
+                CombatFeelManager.I.SpawnShieldAegisBlock(hitPt, Quaternion.LookRotation(-pushDir), guardCol, 1.05f);
+                GameAudio.I.PlaySfxVaried(GameSfx.Shield, 0.78f, 0.06f, 0.96f);
+
+                if (knockbackForce > 0.05f)
+                    target.ApplyKnockback(pushDir, knockbackForce * 0.25f);
+
+                if (target.Stamina <= 0.5f)
+                {
+                    brokeGuard = true;
+                    blockPreventedStatus = false;
+                    target.TriggerGuardBreak(this, hitPt);
+                }
+                else
+                {
+                    CharacterVisualFactory.SpawnFloatingText(target.transform.position + Vector3.up * 2.25f, "ĐỠ ĐÒN!", guardCol, 0.84f);
+                }
+            }
+            else
+            {
+                // Apply Knockback & Poise/Stagger Break
+                if (knockbackForce > 0.05f)
+                    target.ApplyKnockback(pushDir, knockbackForce * (crit ? 1.25f : 1.0f));
+
+                if (poiseDmg > 0f)
+                    brokeGuard = target.ApplyPoiseDamage(poiseDmg * (crit ? 1.25f : 1.0f), this);
+            }
 
             bool hadShield = target.Shield > 0.5f;
-            bool emphatic = isHeavyOrFinisher || backstab || brokeGuard || target.IsStaggered;
-            target.ReceiveHit(dmg, crit, this, emphatic, hitPt);
+            bool emphatic = !guardActive && (isHeavyOrFinisher || backstab || brokeGuard || target.IsStaggered);
+            target.ReceiveHit(dmg, crit, this, emphatic, hitPt, alreadyGuardProcessed: true);
 
             // 3D Razor X-Cross Hit Cut + Directional Flying Sparks + Poise Shatter & Hit-Stop Juice
             Color sparkCol = HeroClass != null
@@ -2079,7 +2410,7 @@ namespace AbyssGame
                 }
             }
 
-            if (status != StatusType.None && !target.IsDead)
+            if (status != StatusType.None && !target.IsDead && !blockPreventedStatus)
             {
                 float sp = statusPow;
                 // Mage Fire build: stronger Burn
@@ -2099,9 +2430,35 @@ namespace AbyssGame
             }
         }
 
-        public void ReceiveHit(float incomingRaw, bool crit, ActorUnit attacker, bool emphaticPopup = false, Vector3 hitPoint = default)
+        public void ReceiveHit(float incomingRaw, bool crit, ActorUnit attacker, bool emphaticPopup = false, Vector3 hitPoint = default, bool alreadyGuardProcessed = false)
         {
             if (IsDead || IsDowned || IsInvincible) return;
+
+            if (!alreadyGuardProcessed && IsBlocking)
+            {
+                Vector3 hitPtG = hitPoint != default ? hitPoint : (transform.position + Vector3.up * 1.1f);
+                if (IsPerfectParryWindow)
+                {
+                    incomingRaw *= 0.08f;
+                    crit = false;
+                    Stamina = Mathf.Min(MaxStamina, Stamina + 18f);
+                    CombatFeelManager.I.SpawnShieldAegisBlock(hitPtG, transform.rotation, new Color(1f, 0.88f, 0.34f), 1.3f);
+                    GameAudio.I.PlaySfxVaried(GameSfx.Shield, 0.90f, 0.04f, 1.38f);
+                    CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.35f, "PHẢN ĐÒN HOÀN HẢO!", new Color(1f, 0.88f, 0.34f), 1.0f);
+                }
+                else
+                {
+                    float blockedPortion = incomingRaw * 0.65f;
+                    incomingRaw *= 0.35f;
+                    crit = false;
+                    float staCost = Mathf.Clamp((blockedPortion / Mathf.Max(1f, MaxHp)) * 90f, 10f, 26f);
+                    DrainStaminaContinuous(staCost);
+                    CombatFeelManager.I.SpawnShieldAegisBlock(hitPtG, transform.rotation, new Color(0.45f, 0.86f, 1f), 1.0f);
+                    GameAudio.I.PlaySfxVaried(GameSfx.Shield, 0.76f, 0.06f, 0.96f);
+                    if (Stamina <= 0.5f) TriggerGuardBreak(attacker, hitPtG);
+                    else CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.25f, "ĐỠ ĐÒN!", new Color(0.45f, 0.86f, 1f), 0.84f);
+                }
+            }
 
             // Defense mitigation formula (smooth armor curve: 100 / (100 + DEF))
             float def = EffectiveDefense();
@@ -2344,6 +2701,7 @@ namespace AbyssGame
         public void ForceNetworkDeath()
         {
             if (IsDead) return;
+            if (IsBlocking) SetBlocking(false, fromNetwork: true);
             IsDead = true;
             IsDowned = false;
             IsSprinting = false;
@@ -2363,6 +2721,7 @@ namespace AbyssGame
         public void ForceKill()
         {
             if (IsDead) return;
+            if (IsBlocking) SetBlocking(false, fromNetwork: true);
             IsDead = true;
             IsDowned = false;
             IsSprinting = false;

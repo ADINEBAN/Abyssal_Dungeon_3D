@@ -87,8 +87,9 @@ namespace AbyssGame
         public bool isBoss;
         public bool victory;
 
-        // 1v1 PvP Duel Arena fields
+        // 1v1 & 2v2 PvP Duel Arena fields
         public bool pvpMode;
+        public int pvpTeamSize = 1;
         public int pvpBestOf = 3;
         public bool pvpBalanced = true;
         public int pvpPhase;
@@ -510,6 +511,7 @@ namespace AbyssGame
                 code = OnlineRoomCode,
                 floor = GameSession.I.Profile.selectedFloor,
                 pvpMode = GameSession.I.IsPvpDuelMode,
+                pvpTeamSize = GameSession.I.PvpTeamSize,
                 pvpBestOf = GameSession.I.PvpBestOf,
                 pvpBalanced = GameSession.I.PvpBalancedStats,
                 party = GameSession.I.Party
@@ -528,6 +530,7 @@ namespace AbyssGame
                 floor = GameSession.I.Profile.selectedFloor,
                 seed = DungeonSeed,
                 pvpMode = GameSession.I.IsPvpDuelMode,
+                pvpTeamSize = GameSession.I.PvpTeamSize,
                 pvpBestOf = GameSession.I.PvpBestOf,
                 pvpBalanced = GameSession.I.PvpBalancedStats,
                 party = GameSession.I.Party
@@ -611,8 +614,9 @@ namespace AbyssGame
         public string GetCoopModeBanner()
         {
             bool isPvp = GameSession.I != null && GameSession.I.IsPvpDuelMode;
-            int maxP = isPvp ? 2 : 4;
-            string modeTag = isPvp ? "SOLO 1v1" : "CO-OP";
+            bool is2v2 = GameSession.I != null && GameSession.I.IsPvp2v2;
+            int maxP = isPvp ? (is2v2 ? 4 : 2) : 4;
+            string modeTag = isPvp ? (is2v2 ? "ĐẤU ĐỘI 2v2" : "SOLO 1v1") : "CO-OP";
             if (IsHosting)
             {
                 if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
@@ -621,10 +625,13 @@ namespace AbyssGame
             }
             if (IsConnectedClient)
             {
+                string teamLabel = is2v2 ? (LocalSlotIndex < 2 ? "Đội Vàng" : "Đội Đỏ") : $"Đấu sĩ #{LocalSlotIndex + 1}";
                 if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
-                    return $"{modeTag} CLIENT • PHÒNG {OnlineRoomCode} (Đấu sĩ #{LocalSlotIndex + 1})";
+                    return $"{modeTag} CLIENT • PHÒNG {OnlineRoomCode} ({teamLabel})";
                 return $"{modeTag} LAN CLIENT (Slot #{LocalSlotIndex + 1})";
             }
+            if (is2v2)
+                return "ĐẤU ĐỘI 2v2 (BẠN + BOT VÀNG vs 2 BOT ĐỎ — HOẶC TẠO PHÒNG ONLINE 4 NGƯỜI)";
             return isPvp
                 ? "SOLO 1v1 (ĐẤU TẬP VỚI BOT AI — HOẶC TẠO PHÒNG ONLINE)"
                 : $"SINGLE-PLAYER + AI PARTY ({GameSession.I.ActivePartyCount()} Hunters)";
@@ -738,8 +745,10 @@ namespace AbyssGame
                     int targetSlot = FindFreeHumanSlot();
                     if (targetSlot < 0)
                     {
-                        string fullMsg = (GameSession.I != null && GameSession.I.IsPvpDuelMode)
-                            ? "Phòng Solo 1v1 đã đủ 2/2 đấu sĩ!"
+                        bool isPvpFull = GameSession.I != null && GameSession.I.IsPvpDuelMode;
+                        bool is2v2Full = GameSession.I != null && GameSession.I.IsPvp2v2;
+                        string fullMsg = isPvpFull
+                            ? (is2v2Full ? "Phòng Đấu Đội 2v2 đã đủ 4/4 đấu sĩ!" : "Phòng Solo 1v1 đã đủ 2/2 đấu sĩ!")
                             : "Phòng đã đủ 4/4 người chơi!";
                         SendPacketFromHost(new LobbyNetMsg { op = "relay_error", reason = fullMsg }, msg.peerId);
                         return;
@@ -854,6 +863,7 @@ namespace AbyssGame
                     GameSession.I.Party = msg.party;
                     GameSession.I.Profile.selectedFloor = Mathf.Max(1, msg.floor);
                     GameSession.I.IsPvpDuelMode = msg.pvpMode;
+                    GameSession.I.PvpTeamSize = msg.pvpMode ? Mathf.Clamp(msg.pvpTeamSize <= 0 ? 1 : msg.pvpTeamSize, 1, 2) : 1;
                     GameSession.I.PvpBestOf = Mathf.Clamp(msg.pvpBestOf <= 0 ? 3 : msg.pvpBestOf, 1, 5);
                     GameSession.I.PvpBalancedStats = msg.pvpBalanced;
                     if (!string.IsNullOrEmpty(msg.code))
@@ -870,6 +880,7 @@ namespace AbyssGame
                     if (msg.party != null && msg.party.Length == 4) GameSession.I.Party = msg.party;
                     GameSession.I.Profile.selectedFloor = Mathf.Max(1, msg.floor);
                     GameSession.I.IsPvpDuelMode = msg.pvpMode;
+                    GameSession.I.PvpTeamSize = msg.pvpMode ? Mathf.Clamp(msg.pvpTeamSize <= 0 ? 1 : msg.pvpTeamSize, 1, 2) : 1;
                     GameSession.I.PvpBestOf = Mathf.Clamp(msg.pvpBestOf <= 0 ? 3 : msg.pvpBestOf, 1, 5);
                     GameSession.I.PvpBalancedStats = msg.pvpBalanced;
                     DungeonSeed = msg.seed;
@@ -884,13 +895,64 @@ namespace AbyssGame
 
         private int FindFreeHumanSlot()
         {
-            int maxSlot = (GameSession.I != null && GameSession.I.IsPvpDuelMode) ? 2 : 4;
-            for (int i = 1; i < maxSlot; i++)
+            if (GameSession.I != null && GameSession.I.IsPvpDuelMode)
+            {
+                if (GameSession.I.IsPvp2v2)
+                {
+                    // In 2v2, fill Enemy Team first (Slot 2), then Partner (Slot 1), then Enemy 2 (Slot 3)
+                    // so 2 real players joining a 2v2 room can face off immediately or team up cleanly!
+                    int[] order2v2 = { 2, 1, 3 };
+                    for (int k = 0; k < order2v2.Length; k++)
+                    {
+                        int s = order2v2[k];
+                        if (GameSession.I.Party[s] == null || !GameSession.I.Party[s].active || !GameSession.I.Party[s].isHuman)
+                            return s;
+                    }
+                    return -1;
+                }
+                // 1v1: only slot 1 is available
+                return (GameSession.I.Party[1] == null || !GameSession.I.Party[1].active || !GameSession.I.Party[1].isHuman) ? 1 : -1;
+            }
+            for (int i = 1; i < 4; i++)
             {
                 if (GameSession.I.Party[i] == null || !GameSession.I.Party[i].active || !GameSession.I.Party[i].isHuman)
                     return i;
             }
             return -1;
+        }
+
+        /// <summary>Host-only: swaps two lobby slots (1..3) so players/bots can move between Đội Vàng & Đội Đỏ in 2v2.</summary>
+        public bool SwapLobbySlotsAsHost(int slotA, int slotB)
+        {
+            if (IsConnectedClient || slotA == slotB) return false;
+            if (slotA < 1 || slotA > 3 || slotB < 1 || slotB > 3) return false;
+            var party = GameSession.I.Party;
+            var tmp = party[slotA];
+            party[slotA] = party[slotB];
+            party[slotB] = tmp;
+
+            if (IsHosting)
+            {
+                int peerA = -1, peerB = -1;
+                foreach (var kv in _peerToSlot)
+                {
+                    if (kv.Value == slotA) peerA = kv.Key;
+                    else if (kv.Value == slotB) peerB = kv.Key;
+                }
+                if (peerA > 0)
+                {
+                    _peerToSlot[peerA] = slotB;
+                    SendPacketFromHost(new LobbyNetMsg { op = "slot_assign", slot = slotB, code = OnlineRoomCode }, peerA);
+                }
+                if (peerB > 0)
+                {
+                    _peerToSlot[peerB] = slotA;
+                    SendPacketFromHost(new LobbyNetMsg { op = "slot_assign", slot = slotA, code = OnlineRoomCode }, peerB);
+                }
+                BroadcastFromHost();
+            }
+            GameSession.I.NotifyPartyChanged();
+            return true;
         }
 
         public static string GetLocalIPv4()

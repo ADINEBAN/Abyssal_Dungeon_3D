@@ -35,6 +35,7 @@ namespace AbyssGame
         private HeroInputBuffer _inputBuffer;
         private float _rmbDownTime;
         private float _rmbMouseTravel;
+        private bool _guardKeyHeld;
 
         private void Awake()
         {
@@ -54,7 +55,7 @@ namespace AbyssGame
                 OnTogglePause?.Invoke();
                 return;
             }
-            if (Input.GetKeyDown(KeyCode.I) || Input.GetKeyDown(KeyCode.C))
+            if (Input.GetKeyDown(KeyCode.I))
             {
                 OnToggleInventory?.Invoke();
             }
@@ -71,6 +72,39 @@ namespace AbyssGame
 
             bool pointerOverUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
             bool uiBlocking = OrbitCamera3D.Instance != null && OrbitCamera3D.Instance.UIBlockingCursor;
+
+            // [C / 6]: Crowd-Control Cleanse ("Giải Khống Chế") — ALWAYS responsive even while Stunned/Frozen/Staggered!
+            if (!uiBlocking && (Input.GetKeyDown(KeyCode.C) || Input.GetKeyDown(KeyCode.Alpha6)))
+            {
+                Unit.TryCleanseCC();
+            }
+
+            // [Hold G]: Active Guard / Perfect Parry ("Đỡ Đòn")
+            if (!uiBlocking)
+            {
+                if (Input.GetKeyDown(KeyCode.G))
+                {
+                    _guardKeyHeld = true;
+                    Unit.SetBlocking(true);
+                }
+                else if (Input.GetKeyUp(KeyCode.G))
+                {
+                    _guardKeyHeld = false;
+                    Unit.SetBlocking(false);
+                }
+                else if (_guardKeyHeld && Input.GetKey(KeyCode.G))
+                {
+                    if (Unit.GuardBreakLockTimer > 0f)
+                        _guardKeyHeld = false;
+                    else if (!Unit.IsBlocking && Unit.CanAct() && !Unit.IsInvincible && Unit.BasicAttackCd <= 0.05f && Unit.Stamina >= 14f)
+                        Unit.SetBlocking(true);
+                }
+            }
+            else if (Unit.IsBlocking || _guardKeyHeld)
+            {
+                _guardKeyHeld = false;
+                Unit.SetBlocking(false);
+            }
 
             // Target Lock-On Toggle [Tab / Middle Mouse] & Target Cycling [~ / Alt+Q / Alt+E]
             var lockSys = CameraTargetLockSystem.Ensure(Unit);
@@ -334,12 +368,41 @@ namespace AbyssGame
                 _inputBuffer.Enqueue(BufferedActionType.Jump, Vector3.zero, transform.position);
         }
 
+        public void TriggerCleanseFromUI()
+        {
+            if (Unit == null) return;
+            Unit.TryCleanseCC();
+        }
+
+        public void TriggerGuardFromUI()
+        {
+            if (Unit == null) return;
+            if (Unit.IsBlocking) Unit.SetBlocking(false);
+            else Unit.TriggerTimedGuard(1.35f);
+        }
+
         public void TryUseHealthPotion()
         {
-            if (PotionCooldown > 0f || Unit == null || Unit.IsDead || Unit.IsDowned) return;
+            if (PotionCooldown > 0f || Unit == null || Unit.IsDead || Unit.IsDowned || Unit.MovementLocked) return;
+            if (Unit.Hp >= Unit.MaxHp - 1f && Unit.Mana >= Unit.MaxMana - 1f) return;
+
+            if (Unit.IsPvpFighter)
+            {
+                // Strict PvP Healing Cap: 3 heals max per round (never consumes PvE bag potions)
+                if (!Unit.TryConsumePvpHealCharge(showWarning: true)) return;
+                PotionCooldown = 6f;
+                Unit.ReceiveHeal(Unit.MaxHp * 0.38f, Unit);
+                Unit.Mana = Mathf.Min(Unit.MaxMana, Unit.Mana + Unit.MaxMana * 0.25f);
+                GameAudio.I.PlaySfx(GameSfx.Heal, 0.9f);
+                CharacterVisualFactory.SpawnBurst(Unit.transform.position + Vector3.up, new Color(0.25f, 1f, 0.55f), 1.6f, 0.4f);
+                CharacterVisualFactory.SpawnFloatingText(Unit.transform.position + Vector3.up * 2.35f,
+                    $"HỒI MÁU ({Unit.PvpHealsRemaining}/{ActorUnit.MaxPvpHealsPerRound} CÒN LẠI)", new Color(0.45f, 1f, 0.62f), 0.78f);
+                CoopDungeonSync.Instance?.NotifyLocalHeroAction(Unit, NetHeroActionKind.Potion, -1, Unit.transform.forward, Unit.transform.position);
+                return;
+            }
+
             var prof = GameSession.I.Profile;
             if (prof.potions <= 0) return;
-            if (Unit.Hp >= Unit.MaxHp - 1f && Unit.Mana >= Unit.MaxMana - 1f) return;
 
             prof.potions--;
             PotionCooldown = 6f;

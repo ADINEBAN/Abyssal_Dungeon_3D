@@ -14,6 +14,8 @@ namespace AbyssGame
         private ActorUnit _self;
         private float _thinkTimer;
         private float _pvpDodgeTimer;
+        private float _pvpGuardTimer;
+        private float _pvpPotionCd;
         private float _strafeSign = 1f;
         private Vector3 _formationOffset;
 
@@ -31,9 +33,31 @@ namespace AbyssGame
 
         private void Update()
         {
-            if (_self == null || _self.IsDead || _self.IsDowned || !_self.CanAct())
+            if (_self == null || _self.IsDead || _self.IsDowned)
             {
                 if (_self != null) _self.StopMovingAnim();
+                return;
+            }
+
+            if (_pvpPotionCd > 0f) _pvpPotionCd -= Time.deltaTime;
+            if (_pvpGuardTimer > 0f) _pvpGuardTimer -= Time.deltaTime;
+
+            // Break out of Stun/Freeze/Stagger using Cleanse CC when off cooldown!
+            if (!IsMinion && _self.IsCrowdControlled() && !_self.MovementLocked && _self.CleanseCd <= 0f)
+            {
+                if (_self.TryCleanseCC()) return;
+            }
+
+            if (!_self.CanAct())
+            {
+                _self.StopMovingAnim();
+                return;
+            }
+
+            // Hold defensive guard briefly when active
+            if (_self.IsBlocking)
+            {
+                _self.StopMovingAnim();
                 return;
             }
 
@@ -117,9 +141,32 @@ namespace AbyssGame
             toTarget.y = 0f;
             float dist = toTarget.magnitude;
 
-            // 5. Offensive / tactical skills (+ tactical Dodge & Heavy Attack in 1v1 PvP Duel Bot mode)
+            // 5. Offensive / tactical skills (+ tactical Dodge, Guard, Potion [max 3], & Heavy Attack in PvP Bot mode)
             if (IsPvpDuelBot && !IsMinion)
             {
+                // PvP Bot uses limited 3-heal potion when HP < 42%
+                if (_pvpPotionCd <= 0f && _self.Hp < _self.MaxHp * 0.42f && _self.PvpHealsRemaining > 0)
+                {
+                    if (_self.TryConsumePvpHealCharge(showWarning: false))
+                    {
+                        _pvpPotionCd = 8.5f;
+                        _self.ReceiveHeal(_self.MaxHp * 0.38f, _self, true);
+                        _self.Mana = Mathf.Min(_self.MaxMana, _self.Mana + _self.MaxMana * 0.25f);
+                        GameAudio.I.PlaySfx(GameSfx.Heal, 0.45f);
+                        CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, new Color(0.25f, 1f, 0.55f), 1.4f, 0.35f);
+                        CoopDungeonSync.Instance?.NotifyLocalHeroAction(_self, NetHeroActionKind.Potion, -1, transform.forward, transform.position);
+                        return;
+                    }
+                }
+                // Tactical Guard stance when pressured at close range
+                if (_pvpGuardTimer <= 0f && dist < 4.2f && _self.Stamina >= 35f && _self.GuardBreakLockTimer <= 0f
+                    && _self.Hp < _self.MaxHp * 0.65f && Random.value < 0.04f)
+                {
+                    _self.FaceDirection(toTarget, 30f);
+                    _self.TriggerTimedGuard(0.85f);
+                    _pvpGuardTimer = Random.Range(4.8f, 7.5f);
+                    return;
+                }
                 _pvpDodgeTimer -= Time.deltaTime;
                 if (_pvpDodgeTimer <= 0f && dist < 4.5f && _self.DodgeCd <= 0f && _self.Hp < _self.MaxHp * 0.72f)
                 {
@@ -187,19 +234,20 @@ namespace AbyssGame
                     anyDebuffed = true;
 
             int cid = _self.HeroClass.id;
+            bool canHeal = !_self.IsPvpFighter || _self.PvpHealsRemaining > 0;
             if (cid == 9) // Cleric
             {
-                if (weakPct < 0.72f && _self.TryUseSkill(1, transform.position)) return true; // Group Heal
+                if (canHeal && weakPct < 0.72f && _self.TryUseSkill(1, transform.position)) return true; // Group Heal
                 if ((anyDebuffed || weakPct < 0.82f) && _self.TryUseSkill(2, transform.position)) return true; // Purify + Shield
             }
             else if (cid == 8) // Druid
             {
-                if (weakPct < 0.75f && _self.TryUseSkill(1, weakest.transform.position)) return true; // Regrowth
+                if (canHeal && weakPct < 0.75f && _self.TryUseSkill(1, weakest.transform.position)) return true; // Regrowth
                 if (weakPct < 0.55f && _self.TryUseSkill(3, transform.position)) return true; // Nature's Wrath
             }
             else if (cid == 7) // Monk
             {
-                if (weakPct < 0.68f && _self.TryUseSkill(1, transform.position)) return true; // Zen Mend
+                if (canHeal && weakPct < 0.68f && _self.TryUseSkill(1, transform.position)) return true; // Zen Mend
             }
             else if (cid == 1) // Guardian
             {

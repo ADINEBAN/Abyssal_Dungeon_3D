@@ -203,6 +203,11 @@ namespace AbyssGame
 
             WireButtonsAndRuntimeLogic();
             RefreshHeroSummaryAfterAuth();
+            if (_howToModal != null)
+            {
+                var bodyTxt = _howToModal.transform.Find("Body")?.GetComponent<Text>();
+                if (bodyTxt != null) bodyTxt.text = GetHowToBodyText();
+            }
         }
 
         private void WireButtonsAndRuntimeLogic()
@@ -379,6 +384,20 @@ namespace AbyssGame
                 _heroPreview.transform.Rotate(0f, Mathf.Sin(Time.time * 0.6f) * 6f * Time.deltaTime, 0f);
         }
 
+        private static string GetHowToBodyText()
+        {
+            return
+                "• <color=#F8DC85>Di chuyển Nhân vật:</color> W, A, S, D  |  <color=#F8DC85>Xoay Camera:</color> Di chuột (hoặc giữ Chuột Phải)\n" +
+                "• <color=#F8DC85>Đánh thường & Phá Giáp:</color> Chuột Trái (Combo 3 nhịp) | Chuột Phải / X (Đòn nặng)\n" +
+                "• <color=#F8DC85>4 Kỹ năng Chủ động & Tuyệt kỹ:</color> Q/1, 2/Z, E/3 và R/4\n" +
+                "• <color=#F8DC85>Đỡ Đòn & Phản Đòn Hoàn Hảo:</color> Giữ phím <b>G</b> (giảm 65% ST; đỡ đúng 0.28s đầu phản choáng + giảm 92% ST)\n" +
+                "• <color=#F8DC85>Giải Khống Chế (Cleanse CC):</color> Phím <b>C</b> (hoặc 6) — dùng được ngay khi đang Choáng/Đóng băng, miễn CC 1.5s\n" +
+                "• <color=#F8DC85>Nhảy & Né Đòn:</color> Phím Shift (Nhảy co chân)  |  Phím Space (Lướt bóng kính né đòn)\n" +
+                "• <color=#F8DC85>Hồi máu & Tương tác:</color> Phím H (PvP giới hạn tối đa 3 lần hồi máu/hiệp)  |  Phím F (Rương / Cổng)  |  Tab (Khóa mục tiêu)\n" +
+                "• <color=#F8DC85>Giao diện nhanh:</color> Phím I (Hành trang & Build)  |  Phím K (Kỹ năng)  |  Phím M (Bản đồ)\n" +
+                "• <color=#F8DC85>Chế độ chơi Online & Offline:</color> Phó bản Co-op 4 người, Đấu trường Solo 1v1 và Đấu Đội 2v2 (BO1/BO3/BO5).";
+        }
+
         private void BuildHowToModal(Transform root)
         {
             var img = GameUIKit.MakeStyledPanel("HowToModal", root, UIPanelStyle.Dialog,
@@ -394,16 +413,7 @@ namespace AbyssGame
             GameUIKit.MakeGothicDivider("HowToDiv", img.transform,
                 new Vector2(0.04f, 1f), new Vector2(0.96f, 1f), new Vector2(0f, -76f), new Vector2(0f, -58f));
 
-            string body =
-                "• <color=#F8DC85>Di chuyển Nhân vật:</color> W, A, S, D  |  <color=#F8DC85>Xoay Camera:</color> Di chuột (hoặc giữ Chuột Phải)\n" +
-                "• <color=#F8DC85>Đánh thường (Combo 3 nhịp):</color> Chuột Trái (LMB) hoặc phím J\n" +
-                "• <color=#F8DC85>4 Kỹ năng Chủ động & Tuyệt kỹ:</color> Q, W, E và R (hoặc phím 1, 2, 3, 4)\n" +
-                "• <color=#F8DC85>Nhảy vượt bẫy (Jump):</color> Phím Shift (tốn 8 Thể lực)  |  <color=#F8DC85>Né đòn Bất tử ngắn (Dodge):</color> Phím Space\n" +
-                "• <color=#F8DC85>Dùng Bình Máu Cổ Ngữ:</color> Phím H  |  <color=#F8DC85>Tương tác Rương / Cổng / Giải đố:</color> Phím F\n" +
-                "• <color=#F8DC85>Mở Hồ sơ Chỉ số, Cây Cổ Ngữ & Túi đồ:</color> Phím I hoặc Tab\n" +
-                "• <color=#F8DC85>Bản đồ Chiến thuật & Nhật ký Chiến đấu:</color> Phím M (Bản đồ) / Phím L (Combat Log)\n" +
-                "• <color=#F8DC85>Tổ đội Co-op 3–4 Người:</color> Kết nối LAN trực tiếp hoặc sát cánh cùng AI Hunter thông minh.\n" +
-                "• <color=#F8DC85>Phím tắt Kiểm thử Nhanh trong Dungeon:</color> F5 (+1 Cấp), F6 (Rớt Đồ), F7 (Tới Phòng Boss), F8 (Dọn Phòng).";
+            string body = GetHowToBodyText();
 
             GameUIKit.MakeText("Body", img.transform, body, 16, FontStyle.Normal, GameUIKit.ColParchment, TextAnchor.UpperLeft,
                 new Vector2(0f, 0f), new Vector2(1f, 1f), new Vector2(36f, 92f), new Vector2(-36f, -86f));

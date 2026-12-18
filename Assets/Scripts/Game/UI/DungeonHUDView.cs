@@ -27,7 +27,7 @@ namespace AbyssGame
         [SerializeField] private Text _mapTitleTxt;
         [SerializeField] private Button _btnInv, _btnFullMap, _btnSkills, _btnPause;
         [SerializeField] private Image _portraitClsIcon;
-        [SerializeField] private Button _wpnBasicBtn, _wpnHeavyBtn, _jumpBtn, _dodgeBtn, _potionBtn;
+        [SerializeField] private Button _wpnBasicBtn, _wpnHeavyBtn, _guardBtn, _cleanseBtn, _jumpBtn, _dodgeBtn, _potionBtn;
         [SerializeField] private Button[] _skillBtns = new Button[4];
         [SerializeField] private Image _wpnBasicIcon, _wpnHeavyIcon;
         [SerializeField] private Text _wpnBasicNameTxt, _wpnHeavyNameTxt;
@@ -51,9 +51,9 @@ namespace AbyssGame
         private readonly bool[] _skillWasOnCd = new bool[4];
         private readonly float[] _skillReadyFlash = new float[4];
 
-        [SerializeField] private Image _basicWpnCdOverlay, _heavyWpnCdOverlay, _heavyOomOverlay, _jumpCdOverlay, _jumpOomOverlay, _dodgeCdOverlay, _potionCdOverlay;
+        [SerializeField] private Image _basicWpnCdOverlay, _heavyWpnCdOverlay, _heavyOomOverlay, _guardCdOverlay, _guardActiveGlow, _cleanseCdOverlay, _cleanseUrgentGlow, _jumpCdOverlay, _jumpOomOverlay, _dodgeCdOverlay, _potionCdOverlay, _potionEmptyOverlay;
         [SerializeField] private Text _basicWpnCdTxt, _basicWpnComboTxt, _heavyWpnCdTxt;
-        [SerializeField] private Text _jumpCdTxt, _dodgeCdTxt, _potionCountTxt, _potionCdTxt;
+        [SerializeField] private Text _guardCdTxt, _guardLblTxt, _cleanseCdTxt, _jumpCdTxt, _dodgeCdTxt, _potionCountTxt, _potionCdTxt;
         [SerializeField] private Image _bowLockActiveGlow, _bowLockIcon;
         [SerializeField] private Text _bowLockStatusTxt;
         [SerializeField] private GameObject _bowCycleTargetBtn;
@@ -97,11 +97,13 @@ namespace AbyssGame
         private const int MapSize = 256;
         private float _mapRefreshTimer;
 
-        // 1v1 PvP Arena HUD (VS Scoreboard, Countdown & Match-Over Rematch Modal)
+        // 1v1 & 2v2 PvP Arena HUD (VS Scoreboard, Countdown & Match-Over Rematch Modal)
         [SerializeField] private GameObject _pvpScoreboardRoot;
-        [SerializeField] private Image _pvpP0Portrait, _pvpP1Portrait;
+        [SerializeField] private Image _pvpP0Portrait, _pvpP1Portrait, _pvpP0BPortrait, _pvpP1BPortrait;
         [SerializeField] private Text _pvpP0NameTxt, _pvpP1NameTxt, _pvpP0HpTxt, _pvpP1HpTxt;
-        [SerializeField] private RectTransform _pvpP0HpFill, _pvpP1HpFill;
+        [SerializeField] private Text _pvpP0BNameTxt, _pvpP1BNameTxt, _pvpP0BHpTxt, _pvpP1BHpTxt;
+        [SerializeField] private RectTransform _pvpP0HpFill, _pvpP1HpFill, _pvpP0BHpFill, _pvpP1BHpFill;
+        [SerializeField] private GameObject _pvpRow2Container;
         [SerializeField] private Text _pvpRoundTxt, _pvpScoreTxt, _pvpTimerTxt;
         [SerializeField] private GameObject _pvpCountdownBox;
         [SerializeField] private Text _pvpCountdownTxt;
@@ -403,16 +405,16 @@ namespace AbyssGame
                 new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(22f, 208f), new Vector2(540f, 234f));
 
             // =========================================================================
-            // 7. BOTTOM-CENTER: SKILL HOTBAR (LMB, RMB/X, Q/1, 2/Z, E/3, R/4, Shift, Space, H)
+            // 7. BOTTOM-CENTER: SKILL HOTBAR (LMB, RMB/X, Q/1, 2/Z, E/3, R/4, G Guard, C Cleanse, Shift, Space, H)
             // =========================================================================
             var skillBox = GameUIKit.MakeStyledPanel("HUD_SkillHotbarPanel", root, UIPanelStyle.Ornate,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-452f, 16f), new Vector2(508f, 128f),
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-472f, 16f), new Vector2(572f, 128f),
                 panelUmberTint, GameUIKit.ColGold);
 
             GameUIKit.GetWeaponSkillNames(cls.id, out string basicWpnName, out string heavyWpnName);
-            const float slotW = 0.099f;
-            const float slotStep = 0.1072f;
-            const float startX = 0.018f;
+            const float slotW = 0.0825f;
+            const float slotStep = 0.0888f;
+            const float startX = 0.015f;
             Sprite radialSp = GetWhiteFillSprite();
 
             // Slot 0: [LMB] Weapon Basic Attack
@@ -515,8 +517,14 @@ namespace AbyssGame
                 _skillCdOverlays[s] = MakeRadialCooldownOverlay(btn.transform, radialSp, out _skillCdTexts[s], 17);
             }
 
-            // Slot 6: [Shift] Jump Skill Slot (leaps over traps with tucked knees)
-            float xJump = startX + 6 * slotStep;
+            // Slot 6: [G] Guard / Perfect Parry ("Đỡ Đòn")
+            BuildGuardHotbarSlot(skillBox.transform, startX + 6 * slotStep, slotW, radialSp);
+
+            // Slot 7: [C] Crowd-Control Cleanse ("Giải Khống Chế")
+            BuildCleanseHotbarSlot(skillBox.transform, startX + 7 * slotStep, slotW, radialSp);
+
+            // Slot 8: [Shift] Jump Skill Slot (leaps over traps with tucked knees)
+            float xJump = startX + 8 * slotStep;
             _jumpBtn = GameUIKit.MakeStyledButton("JumpSlot", skillBox.transform, "", 11, UIButtonStyle.Secondary,
                 new Vector2(xJump, 0.13f), new Vector2(xJump + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -534,8 +542,8 @@ namespace AbyssGame
             _jumpOomOverlay = MakeTintOverlay("JumpLowStaOverlay", _jumpBtn.transform, new Color(0.08f, 0.14f, 0.12f, 0.56f));
             _jumpCdOverlay = MakeRadialCooldownOverlay(_jumpBtn.transform, radialSp, out _jumpCdTxt, 15);
 
-            // Slot 7: [Space] Dodge Slot (clean icon + non-overlapping footer)
-            float xDodge = startX + 7 * slotStep;
+            // Slot 9: [Space] Dodge Slot (clean icon + non-overlapping footer)
+            float xDodge = startX + 9 * slotStep;
             _dodgeBtn = GameUIKit.MakeStyledButton("DodgeSlot", skillBox.transform, "", 11, UIButtonStyle.Secondary,
                 new Vector2(xDodge, 0.13f), new Vector2(xDodge + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -550,8 +558,8 @@ namespace AbyssGame
                 Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
             _dodgeCdOverlay = MakeRadialCooldownOverlay(_dodgeBtn.transform, radialSp, out _dodgeCdTxt, 16);
 
-            // Slot 8: [H] Consumable Health Potion Slot (clear icon + golden count badge + cooldown sweep)
-            float xPot = startX + 8 * slotStep;
+            // Slot 10: [H] Consumable Health Potion Slot (clear icon + golden count / PvP 3/3 badge + cooldown sweep)
+            float xPot = startX + 10 * slotStep;
             _potionBtn = GameUIKit.MakeStyledButton("PotionSlot", skillBox.transform, "", 11, UIButtonStyle.Danger,
                 new Vector2(xPot, 0.13f), new Vector2(xPot + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
                 {
@@ -566,17 +574,18 @@ namespace AbyssGame
                 Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
             _potionCountTxt = GameUIKit.MakeText("PotCount", _potionBtn.transform, "x5", 10, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperRight,
                 Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
+            _potionEmptyOverlay = MakeTintOverlay("PotEmptyOverlay", _potionBtn.transform, new Color(0.10f, 0.04f, 0.04f, 0.64f));
             _potionCdOverlay = MakeRadialCooldownOverlay(_potionBtn.transform, radialSp, out _potionCdTxt, 16);
 
             GameUIKit.MakeText("ControlHint", root,
-                "WASD: Di chuyển | LMB: Liên kích | RMB/X: Phá Giáp | Shift: Nhảy | Space: Né | Tab: Khóa mục tiêu | Q, 2/Z, E, R: Kỹ năng | H: Bình máu | I / K / M",
+                "WASD: Di chuyển | LMB/RMB: Đánh | Q, 2/Z, E, R: Kỹ năng | Giữ G: Đỡ & Phản đòn | C: Giải khống chế | Shift: Nhảy | Space: Né | H: Hồi máu | Tab: Khóa",
                 11, FontStyle.Normal, GameUIKit.ColMuted, TextAnchor.MiddleCenter,
-                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-470f, 130f), new Vector2(510f, 150f));
+                new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(-490f, 130f), new Vector2(580f, 150f));
 
             // Dedicated Target Lock HUD Button (always baked into scene, shown for Ranged/Caster classes at runtime)
             {
                 var lockBox = GameUIKit.MakeStyledPanel("HUD_RangedTargetLockPanel", root, UIPanelStyle.Ornate,
-                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(518f, 16f), new Vector2(624f, 128f),
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(580f, 16f), new Vector2(684f, 128f),
                     panelUmberTint, GameUIKit.ColGold);
                 _rangedLockPanelGo = lockBox.gameObject;
 
@@ -608,7 +617,7 @@ namespace AbyssGame
                     Vector2.zero, Vector2.one, new Vector2(6f, 6f), new Vector2(-6f, -5f));
 
                 _rangedCycleBtn = GameUIKit.MakeStyledButton("RangedCycleTargetBtn", root, "[~] Đổi Mục Tiêu", 10, UIButtonStyle.Secondary,
-                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(518f, 132f), new Vector2(624f, 160f), () =>
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(580f, 132f), new Vector2(684f, 160f), () =>
                     {
                         var ls = CameraTargetLockSystem.Instance;
                         if (ls != null && ls.IsLocked) ls.CycleTarget(1);
@@ -685,6 +694,9 @@ namespace AbyssGame
             if (_bowCycleTargetBtn != null)
                 _bowCycleTargetBtn.SetActive(false);
 
+            // Hydrate Guard [G], Cleanse [C], PvP 3/3 Empty Overlay & 2v2 Scoreboard rows on prebaked scenes
+            EnsureCombatDefenseAndPvp2v2Hud();
+
             // Rebind all interactive HUD buttons
             GameUIKit.RebindButton(_mapExpandBtn, ToggleFullMapModal);
             GameUIKit.RebindButton(_btnInv, ToggleCharacterModal);
@@ -694,6 +706,8 @@ namespace AbyssGame
 
             GameUIKit.RebindButton(_wpnBasicBtn, () => DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>()?.TriggerBasicAttackFromUI());
             GameUIKit.RebindButton(_wpnHeavyBtn, () => DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>()?.TriggerHeavyAttackFromUI());
+            GameUIKit.RebindButton(_guardBtn, () => DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>()?.TriggerGuardFromUI());
+            GameUIKit.RebindButton(_cleanseBtn, () => DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>()?.TriggerCleanseFromUI());
             for (int s = 0; s < 4; s++)
             {
                 int slot = s;
@@ -766,6 +780,177 @@ namespace AbyssGame
             if (string.IsNullOrWhiteSpace(msg)) return;
             DungeonWorldBuilder.Instance?.ShowBanner(msg, 4.0f);
             GameAudio.I?.PlaySfx(GameSfx.Loot, 0.8f);
+        }
+
+        private void BuildGuardHotbarSlot(Transform parent, float xPos, float slotW, Sprite radialSp)
+        {
+            _guardBtn = GameUIKit.MakeStyledButton("GuardSlot", parent, "", 11, UIButtonStyle.Secondary,
+                new Vector2(xPos, 0.13f), new Vector2(xPos + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
+                {
+                    var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
+                    inp?.TriggerGuardFromUI();
+                });
+
+            var activeRt = GameUIKit.MakeRect("GuardActiveGlow", _guardBtn.transform, Vector2.zero, Vector2.one, new Vector2(-2f, -2f), new Vector2(2f, 2f));
+            _guardActiveGlow = activeRt.gameObject.AddComponent<Image>();
+            _guardActiveGlow.color = new Color(0.35f, 0.84f, 1f, 0f);
+            _guardActiveGlow.raycastTarget = false;
+            var ol = activeRt.gameObject.AddComponent<Outline>();
+            ol.effectColor = new Color(0.45f, 0.88f, 1f, 0.92f);
+            ol.effectDistance = new Vector2(2f, -2f);
+            _guardActiveGlow.gameObject.SetActive(false);
+
+            GameUIKit.MakeIcon("GuardIc", _guardBtn.transform, GameUIKit.GetIcon("kind_Shield") ?? GameUIKit.GetIcon("shield"),
+                new Vector2(0.18f, 0.25f), new Vector2(0.82f, 0.77f), Vector2.zero, Vector2.zero, new Color(0.70f, 0.90f, 1f, 0.96f));
+            GameUIKit.MakeText("GuardKey", _guardBtn.transform, "G", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+            GameUIKit.MakeText("GuardCost", _guardBtn.transform, "TL", 8, FontStyle.Bold, new Color(0.55f, 0.94f, 0.64f), TextAnchor.UpperRight,
+                Vector2.zero, Vector2.one, new Vector2(7f, 5f), new Vector2(-8f, -6f));
+            _guardLblTxt = GameUIKit.MakeText("GuardLbl", _guardBtn.transform, "Đỡ Đòn", 8, FontStyle.Bold, GameUIKit.ColParchment, TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(4f, 6f), new Vector2(-4f, -5f));
+            _guardCdOverlay = MakeRadialCooldownOverlay(_guardBtn.transform, radialSp, out _guardCdTxt, 15);
+        }
+
+        private void BuildCleanseHotbarSlot(Transform parent, float xPos, float slotW, Sprite radialSp)
+        {
+            _cleanseBtn = GameUIKit.MakeStyledButton("CleanseSlot", parent, "", 11, UIButtonStyle.Secondary,
+                new Vector2(xPos, 0.13f), new Vector2(xPos + slotW, 0.87f), Vector2.zero, Vector2.zero, () =>
+                {
+                    var inp = DungeonWorldBuilder.Instance?.LocalHero?.GetComponent<HeroPlayerInput>();
+                    inp?.TriggerCleanseFromUI();
+                });
+
+            var urgRt = GameUIKit.MakeRect("CleanseUrgentGlow", _cleanseBtn.transform, Vector2.zero, Vector2.one, new Vector2(-2f, -2f), new Vector2(2f, 2f));
+            _cleanseUrgentGlow = urgRt.gameObject.AddComponent<Image>();
+            _cleanseUrgentGlow.color = new Color(0.35f, 0.96f, 1f, 0f);
+            _cleanseUrgentGlow.raycastTarget = false;
+            var ol = urgRt.gameObject.AddComponent<Outline>();
+            ol.effectColor = new Color(0.45f, 0.98f, 1f, 0.96f);
+            ol.effectDistance = new Vector2(2.5f, -2.5f);
+            _cleanseUrgentGlow.gameObject.SetActive(false);
+
+            GameUIKit.MakeIcon("CleanseIc", _cleanseBtn.transform, GameUIKit.GetIcon("kind_Cleanse") ?? GameUIKit.GetIcon("kind_Buff") ?? GameUIKit.GetIcon("crown"),
+                new Vector2(0.18f, 0.25f), new Vector2(0.82f, 0.77f), Vector2.zero, Vector2.zero, new Color(0.55f, 0.96f, 1f, 0.96f));
+            GameUIKit.MakeText("CleanseKey", _cleanseBtn.transform, "C", 9, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.UpperLeft,
+                Vector2.zero, Vector2.one, new Vector2(8f, 5f), new Vector2(-7f, -6f));
+            GameUIKit.MakeText("CleanseLbl", _cleanseBtn.transform, "Giải CC", 8, FontStyle.Bold, new Color(0.74f, 0.98f, 1f), TextAnchor.LowerCenter,
+                Vector2.zero, Vector2.one, new Vector2(4f, 6f), new Vector2(-4f, -5f));
+            _cleanseCdOverlay = MakeRadialCooldownOverlay(_cleanseBtn.transform, radialSp, out _cleanseCdTxt, 15);
+        }
+
+        /// <summary>
+        /// Seamlessly upgrades pre-baked Dungeon.unity HUD at runtime if Guard [G], Cleanse [C],
+        /// Potion empty tint, or 2v2 Scoreboard rows were not yet serialized in the baked scene.
+        /// </summary>
+        private void EnsureCombatDefenseAndPvp2v2Hud()
+        {
+            Sprite radialSp = GetWhiteFillSprite();
+            Transform hotbarParent = _wpnBasicBtn != null ? _wpnBasicBtn.transform.parent : null;
+            if (hotbarParent != null)
+            {
+                var hbRt = hotbarParent.GetComponent<RectTransform>();
+                if (hbRt != null)
+                {
+                    hbRt.offsetMin = new Vector2(-472f, 16f);
+                    hbRt.offsetMax = new Vector2(572f, 128f);
+                }
+
+                const float slotW = 0.0825f;
+                const float slotStep = 0.0888f;
+                const float startX = 0.015f;
+
+                void ReflowSlot(Button btn, int idx)
+                {
+                    if (btn == null) return;
+                    var rt = btn.GetComponent<RectTransform>();
+                    if (rt == null) return;
+                    float x = startX + idx * slotStep;
+                    rt.anchorMin = new Vector2(x, 0.13f);
+                    rt.anchorMax = new Vector2(x + slotW, 0.87f);
+                    rt.offsetMin = Vector2.zero;
+                    rt.offsetMax = Vector2.zero;
+                }
+
+                ReflowSlot(_wpnBasicBtn, 0);
+                ReflowSlot(_wpnHeavyBtn, 1);
+                for (int s = 0; s < 4 && _skillBtns != null && s < _skillBtns.Length; s++)
+                    ReflowSlot(_skillBtns[s], 2 + s);
+
+                if (_guardBtn == null)
+                    BuildGuardHotbarSlot(hotbarParent, startX + 6 * slotStep, slotW, radialSp);
+                else
+                    ReflowSlot(_guardBtn, 6);
+
+                if (_cleanseBtn == null)
+                    BuildCleanseHotbarSlot(hotbarParent, startX + 7 * slotStep, slotW, radialSp);
+                else
+                    ReflowSlot(_cleanseBtn, 7);
+
+                ReflowSlot(_jumpBtn, 8);
+                ReflowSlot(_dodgeBtn, 9);
+                ReflowSlot(_potionBtn, 10);
+
+                if (_potionBtn != null && _potionEmptyOverlay == null)
+                    _potionEmptyOverlay = MakeTintOverlay("PotEmptyOverlay", _potionBtn.transform, new Color(0.10f, 0.04f, 0.04f, 0.64f));
+
+                if (_rangedLockPanelGo != null)
+                {
+                    var lr = _rangedLockPanelGo.GetComponent<RectTransform>();
+                    if (lr != null) { lr.offsetMin = new Vector2(580f, 16f); lr.offsetMax = new Vector2(684f, 128f); }
+                }
+                if (_bowCycleTargetBtn != null)
+                {
+                    var cr = _bowCycleTargetBtn.GetComponent<RectTransform>();
+                    if (cr != null) { cr.offsetMin = new Vector2(580f, 132f); cr.offsetMax = new Vector2(684f, 160f); }
+                }
+                if (_canvas != null)
+                {
+                    var hintTxt = _canvas.transform.Find("ControlHint")?.GetComponent<Text>();
+                    if (hintTxt != null)
+                    {
+                        hintTxt.text = "WASD: Di chuyển | LMB/RMB: Đánh | Q, 2/Z, E, R: Kỹ năng | Giữ G: Đỡ & Phản đòn | C: Giải khống chế | Shift: Nhảy | Space: Né | H: Hồi máu | Tab: Khóa";
+                        var hrt = hintTxt.GetComponent<RectTransform>();
+                        if (hrt != null) { hrt.offsetMin = new Vector2(-490f, 130f); hrt.offsetMax = new Vector2(580f, 150f); }
+                    }
+                }
+            }
+
+            if (_pvpScoreboardRoot != null && _pvpRow2Container == null)
+            {
+                BuildPvp2v2SecondRow(_pvpScoreboardRoot.transform, new Color(0.76f, 0.14f, 0.14f, 1f));
+            }
+        }
+
+        private void BuildPvp2v2SecondRow(Transform sbTransform, Color hpCrimson)
+        {
+            var row2Rt = GameUIKit.MakeRect("PvpRow2Container", sbTransform, Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
+            _pvpRow2Container = row2Rt.gameObject;
+
+            // Left Teammate (Team 0 - Slot 1, lower half)
+            var p0BFrame = GameUIKit.MakeStyledPanel("P0BPortFrame", row2Rt, UIPanelStyle.Inventory,
+                new Vector2(0f, 0.08f), new Vector2(0f, 0.46f), new Vector2(18f, 0f), new Vector2(68f, 0f));
+            _pvpP0BPortrait = GameUIKit.MakeIcon("P0BIc", p0BFrame.transform, GameUIKit.GetIcon("crossed_swords"),
+                new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
+            _pvpP0BNameTxt = GameUIKit.MakeText("P0BName", row2Rt, "Đồng Đội Vàng", 12, FontStyle.Bold, GameUIKit.ColGoldBright, TextAnchor.MiddleLeft,
+                new Vector2(0f, 0.28f), new Vector2(0.40f, 0.48f), new Vector2(76f, 0f), Vector2.zero);
+            var p0BBar = GameUIKit.MakeBar("P0BHpBar", row2Rt, new Color(0.24f, 0.68f, 0.36f, 1f),
+                new Vector2(0f, 0.09f), new Vector2(0.40f, 0.28f), new Vector2(76f, 0f), Vector2.zero, 10);
+            _pvpP0BHpFill = p0BBar.fill;
+            _pvpP0BHpTxt = p0BBar.label;
+
+            // Right Teammate (Team 1 - Slot 3, lower half)
+            var p1BFrame = GameUIKit.MakeStyledPanel("P1BPortFrame", row2Rt, UIPanelStyle.Inventory,
+                new Vector2(1f, 0.08f), new Vector2(1f, 0.46f), new Vector2(-68f, 0f), new Vector2(-18f, 0f));
+            _pvpP1BPortrait = GameUIKit.MakeIcon("P1BIc", p1BFrame.transform, GameUIKit.GetIcon("skull_boss"),
+                new Vector2(0.08f, 0.08f), new Vector2(0.92f, 0.92f), Vector2.zero, Vector2.zero);
+            _pvpP1BNameTxt = GameUIKit.MakeText("P1BName", row2Rt, "Đấu Sĩ Đỏ 2", 12, FontStyle.Bold, new Color(1f, 0.52f, 0.46f), TextAnchor.MiddleRight,
+                new Vector2(0.60f, 0.28f), new Vector2(1f, 0.48f), Vector2.zero, new Vector2(-76f, 0f));
+            var p1BBar = GameUIKit.MakeBar("P1BHpBar", row2Rt, hpCrimson,
+                new Vector2(0.60f, 0.09f), new Vector2(1f, 0.28f), Vector2.zero, new Vector2(-76f, 0f), 10);
+            _pvpP1BHpFill = p1BBar.fill;
+            _pvpP1BHpTxt = p1BBar.label;
+
+            _pvpRow2Container.SetActive(false);
         }
 
         private static Image MakeTintOverlay(string name, Transform parent, Color col)
@@ -999,6 +1184,8 @@ namespace AbyssGame
             _pvpP1HpFill = p1Bar.fill;
             _pvpP1HpTxt = p1Bar.label;
 
+            BuildPvp2v2SecondRow(sb.transform, hpCrimson);
+
             // 2. Dramatic Center 3-2-1 Countdown Plaque
             var cdPanel = GameUIKit.MakeStyledPanel("PvpCountdownBox", root, UIPanelStyle.Notification,
                 new Vector2(0.5f, 0.56f), new Vector2(0.5f, 0.56f), new Vector2(-180f, -66f), new Vector2(180f, 66f),
@@ -1055,27 +1242,82 @@ namespace AbyssGame
             var arena = PvpDuelArenaController.Instance;
             if (arena == null) return;
 
-            var f0 = arena.Fighter0;
-            var f1 = arena.Fighter1;
-            if (f0 != null && _pvpP0NameTxt != null)
+            bool is2v2 = arena.Is2v2;
+
+            // Adjust scoreboard height & row positions cleanly for 1v1 vs 2v2
+            if (_pvpScoreboardRoot != null)
             {
-                if (_pvpP0Portrait != null && f0.HeroClass != null)
-                    _pvpP0Portrait.sprite = GameUIKit.GetClassIcon(f0.HeroClass.id);
-                _pvpP0NameTxt.text = $"{f0.DisplayName}  <size=11><color=#D2C4A8>({f0.HeroClass?.name})</color></size>";
-                GameUIKit.SetBarRatio(_pvpP0HpFill, f0.Hp / Mathf.Max(1f, f0.MaxHp));
-                _pvpP0HpTxt.text = f0.Shield > 1f ? $"{f0.Hp:0}/{f0.MaxHp:0} (+{f0.Shield:0})" : $"{f0.Hp:0} / {f0.MaxHp:0}";
+                var sbRt = _pvpScoreboardRoot.GetComponent<RectTransform>();
+                if (sbRt != null)
+                {
+                    float wantMinY = is2v2 ? -156f : -114f;
+                    if (Mathf.Abs(sbRt.offsetMin.y - wantMinY) > 1f)
+                    {
+                        sbRt.offsetMin = new Vector2(-460f, wantMinY);
+                        sbRt.offsetMax = new Vector2(460f, -10f);
+                        var p0Port = _pvpScoreboardRoot.transform.Find("P0PortFrame")?.GetComponent<RectTransform>();
+                        var p1Port = _pvpScoreboardRoot.transform.Find("P1PortFrame")?.GetComponent<RectTransform>();
+                        var p0NameRt = _pvpP0NameTxt != null ? _pvpP0NameTxt.GetComponent<RectTransform>() : null;
+                        var p1NameRt = _pvpP1NameTxt != null ? _pvpP1NameTxt.GetComponent<RectTransform>() : null;
+                        var p0BarRt = _pvpScoreboardRoot.transform.Find("P0HpBar")?.GetComponent<RectTransform>();
+                        var p1BarRt = _pvpScoreboardRoot.transform.Find("P1HpBar")?.GetComponent<RectTransform>();
+                        if (is2v2)
+                        {
+                            if (p0Port != null) { p0Port.anchorMin = new Vector2(0f, 0.53f); p0Port.anchorMax = new Vector2(0f, 0.92f); p0Port.offsetMin = new Vector2(18f, 0f); p0Port.offsetMax = new Vector2(68f, 0f); }
+                            if (p1Port != null) { p1Port.anchorMin = new Vector2(1f, 0.53f); p1Port.anchorMax = new Vector2(1f, 0.92f); p1Port.offsetMin = new Vector2(-68f, 0f); p1Port.offsetMax = new Vector2(-18f, 0f); }
+                            if (p0NameRt != null) { p0NameRt.anchorMin = new Vector2(0f, 0.72f); p0NameRt.anchorMax = new Vector2(0.40f, 0.93f); p0NameRt.offsetMin = new Vector2(76f, 0f); }
+                            if (p1NameRt != null) { p1NameRt.anchorMin = new Vector2(0.60f, 0.72f); p1NameRt.anchorMax = new Vector2(1f, 0.93f); p1NameRt.offsetMax = new Vector2(-76f, 0f); }
+                            if (p0BarRt != null) { p0BarRt.anchorMin = new Vector2(0f, 0.53f); p0BarRt.anchorMax = new Vector2(0.40f, 0.72f); p0BarRt.offsetMin = new Vector2(76f, 0f); }
+                            if (p1BarRt != null) { p1BarRt.anchorMin = new Vector2(0.60f, 0.53f); p1BarRt.anchorMax = new Vector2(1f, 0.72f); p1BarRt.offsetMax = new Vector2(-76f, 0f); }
+                        }
+                        else
+                        {
+                            if (p0Port != null) { p0Port.anchorMin = new Vector2(0f, 0.14f); p0Port.anchorMax = new Vector2(0f, 0.86f); p0Port.offsetMin = new Vector2(16f, 0f); p0Port.offsetMax = new Vector2(86f, 0f); }
+                            if (p1Port != null) { p1Port.anchorMin = new Vector2(1f, 0.14f); p1Port.anchorMax = new Vector2(1f, 0.86f); p1Port.offsetMin = new Vector2(-86f, 0f); p1Port.offsetMax = new Vector2(-16f, 0f); }
+                            if (p0NameRt != null) { p0NameRt.anchorMin = new Vector2(0f, 0.56f); p0NameRt.anchorMax = new Vector2(0.40f, 0.88f); p0NameRt.offsetMin = new Vector2(96f, 0f); }
+                            if (p1NameRt != null) { p1NameRt.anchorMin = new Vector2(0.60f, 0.56f); p1NameRt.anchorMax = new Vector2(1f, 0.88f); p1NameRt.offsetMax = new Vector2(-96f, 0f); }
+                            if (p0BarRt != null) { p0BarRt.anchorMin = new Vector2(0f, 0.20f); p0BarRt.anchorMax = new Vector2(0.40f, 0.54f); p0BarRt.offsetMin = new Vector2(96f, 0f); }
+                            if (p1BarRt != null) { p1BarRt.anchorMin = new Vector2(0.60f, 0.20f); p1BarRt.anchorMax = new Vector2(1f, 0.54f); p1BarRt.offsetMax = new Vector2(-96f, 0f); }
+                        }
+                    }
+                }
             }
-            if (f1 != null && _pvpP1NameTxt != null)
+            if (_pvpRow2Container != null && _pvpRow2Container.activeSelf != is2v2)
+                _pvpRow2Container.SetActive(is2v2);
+
+            void UpdateFighterBar(ActorUnit u, Image port, Text nameTxt, RectTransform hpFill, Text hpTxt, bool rightSide)
             {
-                if (_pvpP1Portrait != null && f1.HeroClass != null)
-                    _pvpP1Portrait.sprite = GameUIKit.GetClassIcon(f1.HeroClass.id);
-                _pvpP1NameTxt.text = $"<size=11><color=#D2C4A8>({f1.HeroClass?.name})</color></size>  {f1.DisplayName}";
-                GameUIKit.SetBarRatio(_pvpP1HpFill, f1.Hp / Mathf.Max(1f, f1.MaxHp));
-                _pvpP1HpTxt.text = f1.Shield > 1f ? $"{f1.Hp:0}/{f1.MaxHp:0} (+{f1.Shield:0})" : $"{f1.Hp:0} / {f1.MaxHp:0}";
+                if (u == null || nameTxt == null) return;
+                if (port != null && u.HeroClass != null)
+                {
+                    port.sprite = GameUIKit.GetClassIcon(u.HeroClass.id);
+                    port.color = u.IsDead ? new Color(0.45f, 0.38f, 0.38f, 0.72f) : Color.white;
+                }
+                string deadTag = u.IsDead ? " <color=#FF5858>[GỤC]</color>" : "";
+                string healPip = $"<size=10><color=#7CE89A>[{u.PvpHealsRemaining}/3]</color></size>";
+                nameTxt.text = rightSide
+                    ? $"{deadTag}{healPip} <size=11><color=#D2C4A8>({u.HeroClass?.name})</color></size>  {u.DisplayName}"
+                    : $"{u.DisplayName}  <size=11><color=#D2C4A8>({u.HeroClass?.name})</color></size> {healPip}{deadTag}";
+                GameUIKit.SetBarRatio(hpFill, u.IsDead ? 0f : (u.Hp / Mathf.Max(1f, u.MaxHp)));
+                if (hpTxt != null)
+                    hpTxt.text = u.IsDead ? "ĐÃ GỤC" : (u.Shield > 1f ? $"{u.Hp:0}/{u.MaxHp:0} (+{u.Shield:0})" : $"{u.Hp:0} / {u.MaxHp:0}");
+            }
+
+            ActorUnit t0A = arena.Team0Fighters.Count > 0 ? arena.Team0Fighters[0] : null;
+            ActorUnit t0B = arena.Team0Fighters.Count > 1 ? arena.Team0Fighters[1] : null;
+            ActorUnit t1A = arena.Team1Fighters.Count > 0 ? arena.Team1Fighters[0] : null;
+            ActorUnit t1B = arena.Team1Fighters.Count > 1 ? arena.Team1Fighters[1] : null;
+
+            UpdateFighterBar(t0A, _pvpP0Portrait, _pvpP0NameTxt, _pvpP0HpFill, _pvpP0HpTxt, rightSide: false);
+            UpdateFighterBar(t1A, _pvpP1Portrait, _pvpP1NameTxt, _pvpP1HpFill, _pvpP1HpTxt, rightSide: true);
+            if (is2v2)
+            {
+                UpdateFighterBar(t0B, _pvpP0BPortrait, _pvpP0BNameTxt, _pvpP0BHpFill, _pvpP0BHpTxt, rightSide: false);
+                UpdateFighterBar(t1B, _pvpP1BPortrait, _pvpP1BNameTxt, _pvpP1BHpFill, _pvpP1BHpTxt, rightSide: true);
             }
 
             if (_pvpRoundTxt != null)
-                _pvpRoundTxt.text = $"HIỆP {arena.CurrentRound} • BO{arena.BestOf}";
+                _pvpRoundTxt.text = is2v2 ? $"2v2 • HIỆP {arena.CurrentRound}/BO{arena.BestOf}" : $"HIỆP {arena.CurrentRound} • BO{arena.BestOf}";
             if (_pvpScoreTxt != null)
                 _pvpScoreTxt.text = $"{arena.Score0}  —  {arena.Score1}";
 
@@ -1121,14 +1363,18 @@ namespace AbyssGame
                 }
                 if (showOver)
                 {
-                    bool localWon = dw.LocalHero != null && dw.LocalHero.PartySlotIndex == arena.MatchWinnerSlot;
-                    ActorUnit winner = arena.MatchWinnerSlot == 0 ? f0 : f1;
-                    string winName = winner != null ? winner.DisplayName : "Đấu Sĩ";
+                    bool localWon = dw.LocalHero != null && dw.LocalHero.CombatFaction == arena.MatchWinnerSlot;
+                    string winTeamName = arena.GetTeamDisplayName(arena.MatchWinnerSlot);
+                    string winRoster = arena.GetTeamRosterLine(arena.MatchWinnerSlot);
+                    string t0Roster = arena.GetTeamRosterLine(0);
+                    string t1Roster = arena.GetTeamRosterLine(1);
                     _pvpResultTitleTxt.text = localWon ? "CHIẾN THẮNG TUYỆT ĐỐI!" : "BẠN ĐÃ THẤT BẠI!";
                     _pvpResultTitleTxt.color = localWon ? GameUIKit.ColGoldBright : new Color(1f, 0.38f, 0.34f);
-                    _pvpResultSubTxt.text =
-                        $"Người chiến thắng: <color=#F8DC85>{winName}</color> ({winner?.HeroClass?.name})\n\n" +
-                        $"Tỉ số chung cuộc (BO{arena.BestOf}):  <color=#8CFF98>{f0?.DisplayName}</color>  <b>{arena.Score0} — {arena.Score1}</b>  <color=#FF7868>{f1?.DisplayName}</color>";
+                    _pvpResultSubTxt.text = is2v2
+                        ? $"Đội chiến thắng: <color=#F8DC85>{winTeamName}</color> ({winRoster})\n\n" +
+                          $"Tỉ số chung cuộc 2v2 (BO{arena.BestOf}):\n<color=#8CFF98>{t0Roster}</color>  <b>{arena.Score0} — {arena.Score1}</b>  <color=#FF7868>{t1Roster}</color>"
+                        : $"Người chiến thắng: <color=#F8DC85>{winTeamName}</color> ({(arena.MatchWinnerSlot == 0 ? t0A?.HeroClass?.name : t1A?.HeroClass?.name)})\n\n" +
+                          $"Tỉ số chung cuộc (BO{arena.BestOf}):  <color=#8CFF98>{t0A?.DisplayName}</color>  <b>{arena.Score0} — {arena.Score1}</b>  <color=#FF7868>{t1A?.DisplayName}</color>";
                 }
             }
         }
@@ -1189,8 +1435,16 @@ namespace AbyssGame
                 int totalPts = prof.statPoints + prof.skillPoints;
                 _expTxt.text = $"EXP: {prof.exp:0} / {reqExp:0}" + (totalPts > 0 ? $"  <color=#F8DC85>(+{totalPts} Điểm [I/K])</color>" : "");
 
-                // Active Statuses + Lock-On Target HUD Indicator
+                // Active Statuses + Lock-On Target + Guard / CC-Immune / PvP Heals Indicator
                 var parts = new List<string>();
+                if (hero.IsBlocking)
+                    parts.Add(hero.IsPerfectParryWindow ? "<color=#FFE468>[PHẢN ĐÒN HOÀN HẢO]</color>" : "<color=#70DCFF>[ĐANG ĐỠ ĐÒN -65%]</color>");
+                if (hero.IsCcImmune)
+                    parts.Add($"<color=#6EF6FF>[MIỄN KHỐNG CHẾ {hero.CcImmuneTimer:0.0}s]</color>");
+                if (hero.IsPvpFighter)
+                    parts.Add(hero.PvpHealsRemaining > 0
+                        ? $"<color=#7CE89A>[HỒI MÁU PVP: {hero.PvpHealsRemaining}/{ActorUnit.MaxPvpHealsPerRound}]</color>"
+                        : "<color=#FF645C>[HẾT HỒI MÁU PVP (0/3)]</color>");
                 var lockSys = CameraTargetLockSystem.Instance;
                 if (lockSys != null && lockSys.IsLocked && lockSys.LockedTarget != null)
                 {
@@ -1291,6 +1545,56 @@ namespace AbyssGame
                     }
                 }
 
+                // Guard [G] Active Glow + Guard-Break Cooldown
+                if (_guardActiveGlow != null)
+                {
+                    bool blocking = hero.IsBlocking;
+                    _guardActiveGlow.gameObject.SetActive(blocking);
+                    if (blocking)
+                    {
+                        bool parry = hero.IsPerfectParryWindow;
+                        float a = parry ? 0.42f : (0.18f + 0.08f * Mathf.Sin(Time.unscaledTime * 7f));
+                        _guardActiveGlow.color = parry ? new Color(1f, 0.88f, 0.34f, a) : new Color(0.38f, 0.86f, 1f, a);
+                    }
+                    if (_guardLblTxt != null)
+                    {
+                        _guardLblTxt.text = blocking ? (hero.IsPerfectParryWindow ? "PHẢN ĐÒN!" : "ĐANG ĐỠ") : "Đỡ Đòn";
+                        _guardLblTxt.color = blocking ? new Color(0.65f, 0.96f, 1f) : GameUIKit.ColParchment;
+                    }
+                }
+                if (_guardCdOverlay != null)
+                {
+                    bool gLock = hero.GuardBreakLockTimer > 0.05f;
+                    _guardCdOverlay.gameObject.SetActive(gLock);
+                    if (gLock)
+                    {
+                        _guardCdOverlay.fillAmount = Mathf.Clamp01(hero.GuardBreakLockTimer / ActorUnit.GuardBreakMaxLock);
+                        if (_guardCdTxt != null) _guardCdTxt.text = $"{hero.GuardBreakLockTimer:0.0}s";
+                    }
+                }
+
+                // Cleanse CC [C] Cooldown + Urgent Cyan Pulse whenever player is CC'd!
+                if (_cleanseCdOverlay != null)
+                {
+                    bool cCd = hero.CleanseCd > 0.05f;
+                    _cleanseCdOverlay.gameObject.SetActive(cCd);
+                    if (cCd)
+                    {
+                        _cleanseCdOverlay.fillAmount = Mathf.Clamp01(hero.CleanseCd / ActorUnit.CleanseMaxCd);
+                        if (_cleanseCdTxt != null) _cleanseCdTxt.text = $"{hero.CleanseCd:0.0}s";
+                    }
+                    if (_cleanseUrgentGlow != null)
+                    {
+                        bool urgent = !cCd && hero.HasAnyCrowdControlOrDebuff();
+                        _cleanseUrgentGlow.gameObject.SetActive(urgent);
+                        if (urgent)
+                        {
+                            float pulse = 0.22f + 0.20f * Mathf.Sin(Time.unscaledTime * 11f);
+                            _cleanseUrgentGlow.color = new Color(0.38f, 0.96f, 1f, pulse);
+                        }
+                    }
+                }
+
                 // Jump [Shift] Radial Cooldown + Low Stamina Tint
                 if (_jumpCdOverlay != null)
                 {
@@ -1317,14 +1621,25 @@ namespace AbyssGame
                     }
                 }
 
-                // Potion [H] Count & Radial Cooldown
+                // Potion [H] Count (Strict 3/3 in PvP vs Bag Count in PvE) & Radial Cooldown
                 var inp = hero.GetComponent<HeroPlayerInput>();
                 float potCd = inp != null ? inp.PotionCooldown : 0f;
+                bool potOut = hero.IsPvpFighter ? (hero.PvpHealsRemaining <= 0) : (prof.potions <= 0);
                 if (_potionCountTxt != null)
                 {
-                    _potionCountTxt.text = $"x{prof.potions}";
-                    _potionCountTxt.color = prof.potions > 0 ? GameUIKit.ColGoldBright : GameUIKit.ColMuted;
+                    if (hero.IsPvpFighter)
+                    {
+                        _potionCountTxt.text = $"{hero.PvpHealsRemaining}/{ActorUnit.MaxPvpHealsPerRound}";
+                        _potionCountTxt.color = hero.PvpHealsRemaining > 0 ? new Color(0.55f, 1f, 0.65f) : new Color(1f, 0.36f, 0.32f);
+                    }
+                    else
+                    {
+                        _potionCountTxt.text = $"x{prof.potions}";
+                        _potionCountTxt.color = prof.potions > 0 ? GameUIKit.ColGoldBright : GameUIKit.ColMuted;
+                    }
                 }
+                if (_potionEmptyOverlay != null)
+                    _potionEmptyOverlay.gameObject.SetActive(potOut);
                 if (_potionCdOverlay != null)
                 {
                     bool pCd = potCd > 0.05f;

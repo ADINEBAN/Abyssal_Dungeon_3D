@@ -13,7 +13,10 @@ namespace AbyssGame
         Jump = 4,
         Skill = 5,
         Potion = 6,
-        MonsterAttack = 7
+        MonsterAttack = 7,
+        Cleanse = 8,
+        BlockStart = 9,
+        BlockEnd = 10
     }
 
     /// <summary>
@@ -638,7 +641,21 @@ namespace AbyssGame
                         }
                         break;
                     case NetHeroActionKind.Potion:
-                        u.ReceiveHeal(u.MaxHp * 0.42f, u, true);
+                        if (!u.IsPvpFighter || u.TryConsumePvpHealCharge(showWarning: false))
+                        {
+                            float healPct = u.IsPvpFighter ? 0.38f : 0.42f;
+                            u.ReceiveHeal(u.MaxHp * healPct, u, true);
+                        }
+                        break;
+                    case NetHeroActionKind.Cleanse:
+                        u.CleanseCd = 0f;
+                        u.TryCleanseCC();
+                        break;
+                    case NetHeroActionKind.BlockStart:
+                        u.SetBlocking(true, fromNetwork: true);
+                        break;
+                    case NetHeroActionKind.BlockEnd:
+                        u.SetBlocking(false, fromNetwork: true);
                         break;
                 }
             }

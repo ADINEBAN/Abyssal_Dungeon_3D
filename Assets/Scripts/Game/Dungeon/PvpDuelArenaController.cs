@@ -35,13 +35,18 @@ namespace AbyssGame
         public int MatchWinnerSlot { get; private set; } = -1;
         public bool CenterRuneReady { get; private set; } = false;
 
-        public ActorUnit Fighter0 { get; private set; }
-        public ActorUnit Fighter1 { get; private set; }
+        public ActorUnit Fighter0 => Team0Fighters.Count > 0 ? Team0Fighters[0] : null;
+        public ActorUnit Fighter1 => Team1Fighters.Count > 0 ? Team1Fighters[0] : null;
+        public readonly List<ActorUnit> Team0Fighters = new List<ActorUnit>(2);
+        public readonly List<ActorUnit> Team1Fighters = new List<ActorUnit>(2);
+        public bool Is2v2 => Team0Fighters.Count > 1 || Team1Fighters.Count > 1;
 
         public event Action OnMatchStateChanged;
 
         public static readonly Vector3 SpawnPos0 = new Vector3(0f, 0f, -10.2f);
         public static readonly Vector3 SpawnPos1 = new Vector3(0f, 0f, 10.2f);
+        public static readonly Vector3[] SpawnPos2v2Team0 = { new Vector3(-2.15f, 0f, -10.2f), new Vector3(2.15f, 0f, -10.2f) };
+        public static readonly Vector3[] SpawnPos2v2Team1 = { new Vector3(-2.15f, 0f, 10.2f), new Vector3(2.15f, 0f, 10.2f) };
         public const float RoundDurationSec = 90f;
         private const float CountdownDurationSec = 3.4f;
         private const float RoundOverDurationSec = 3.6f;
@@ -71,9 +76,20 @@ namespace AbyssGame
 
         public void InitializeArena(DungeonWorldBuilder dw, ActorUnit f0, ActorUnit f1)
         {
+            var t0 = new List<ActorUnit>(1);
+            var t1 = new List<ActorUnit>(1);
+            if (f0 != null) t0.Add(f0);
+            if (f1 != null) t1.Add(f1);
+            InitializeArena(dw, t0, t1);
+        }
+
+        public void InitializeArena(DungeonWorldBuilder dw, List<ActorUnit> team0, List<ActorUnit> team1)
+        {
             _dw = dw;
-            Fighter0 = f0;
-            Fighter1 = f1;
+            Team0Fighters.Clear();
+            Team1Fighters.Clear();
+            if (team0 != null) for (int i = 0; i < team0.Count; i++) if (team0[i] != null) Team0Fighters.Add(team0[i]);
+            if (team1 != null) for (int i = 0; i < team1.Count; i++) if (team1[i] != null) Team1Fighters.Add(team1[i]);
             BestOf = Mathf.Clamp(GameSession.I != null ? GameSession.I.PvpBestOf : 3, 1, 5);
             Score0 = 0;
             Score1 = 0;
@@ -91,6 +107,61 @@ namespace AbyssGame
                 BuildGothicColosseumGeometry();
             }
             BeginRound(1, isHostTrigger: true);
+        }
+
+        public string GetTeamDisplayName(int teamIdx)
+        {
+            var list = teamIdx == 0 ? Team0Fighters : Team1Fighters;
+            if (list.Count <= 0) return teamIdx == 0 ? "ĐỘI VÀNG" : "ĐỘI ĐỎ";
+            if (!Is2v2) return list[0] != null ? list[0].DisplayName : $"Đấu sĩ {teamIdx + 1}";
+            return teamIdx == 0 ? "ĐỘI VÀNG" : "ĐỘI ĐỎ";
+        }
+
+        public string GetTeamRosterLine(int teamIdx)
+        {
+            var list = teamIdx == 0 ? Team0Fighters : Team1Fighters;
+            if (list.Count == 0) return "";
+            var names = new List<string>(list.Count);
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null) names.Add(list[i].DisplayName);
+            return string.Join(" & ", names);
+        }
+
+        public int GetTeamAliveCount(int teamIdx)
+        {
+            var list = teamIdx == 0 ? Team0Fighters : Team1Fighters;
+            int alive = 0;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null && !list[i].IsDead && list[i].Hp > 0.1f) alive++;
+            return alive;
+        }
+
+        private static bool AreAllDead(List<ActorUnit> list)
+        {
+            if (list == null || list.Count == 0) return true;
+            for (int i = 0; i < list.Count; i++)
+                if (list[i] != null && !list[i].IsDead && list[i].Hp > 0.1f) return false;
+            return true;
+        }
+
+        private static float GetTeamHpRatio(List<ActorUnit> list)
+        {
+            if (list == null || list.Count == 0) return 0f;
+            float hpSum = 0f, maxSum = 0f;
+            for (int i = 0; i < list.Count; i++)
+            {
+                var u = list[i];
+                if (u == null) continue;
+                hpSum += u.IsDead ? 0f : Mathf.Max(0f, u.Hp);
+                maxSum += Mathf.Max(1f, u.MaxHp);
+            }
+            return hpSum / Mathf.Max(1f, maxSum);
+        }
+
+        private void SetAllFightersMovementLocked(bool locked)
+        {
+            for (int i = 0; i < Team0Fighters.Count; i++) if (Team0Fighters[i] != null) Team0Fighters[i].MovementLocked = locked;
+            for (int i = 0; i < Team1Fighters.Count; i++) if (Team1Fighters[i] != null) Team1Fighters[i].MovementLocked = locked;
         }
 
         public GameObject BuildGeometryForPrebake()
@@ -339,15 +410,22 @@ namespace AbyssGame
 
             ClearArenaEntities();
 
-            if (Fighter0 != null)
+            bool is2v2 = Is2v2;
+            for (int i = 0; i < Team0Fighters.Count; i++)
             {
-                Fighter0.ResetForPvpRound(SpawnPos0, 0f);
-                Fighter0.MovementLocked = true;
+                var f = Team0Fighters[i];
+                if (f == null) continue;
+                Vector3 sp = is2v2 ? SpawnPos2v2Team0[Mathf.Clamp(i, 0, 1)] : SpawnPos0;
+                f.ResetForPvpRound(sp, 0f);
+                f.MovementLocked = true;
             }
-            if (Fighter1 != null)
+            for (int i = 0; i < Team1Fighters.Count; i++)
             {
-                Fighter1.ResetForPvpRound(SpawnPos1, 180f);
-                Fighter1.MovementLocked = true;
+                var f = Team1Fighters[i];
+                if (f == null) continue;
+                Vector3 sp = is2v2 ? SpawnPos2v2Team1[Mathf.Clamp(i, 0, 1)] : SpawnPos1;
+                f.ResetForPvpRound(sp, 180f);
+                f.MovementLocked = true;
             }
 
             SetBarriersActive(true);
@@ -356,7 +434,8 @@ namespace AbyssGame
             if (OrbitCamera3D.Instance != null)
                 OrbitCamera3D.Instance.UIBlockingCursor = false;
 
-            _dw?.ShowBanner($"HIỆP {CurrentRound} / BO{BestOf} — CHUẨN BỊ CHIẾN ĐẤU!", 2.5f);
+            string modeLbl = is2v2 ? "ĐẤU ĐỘI 2v2" : "SOLO 1v1";
+            _dw?.ShowBanner($"{modeLbl} • HIỆP {CurrentRound} / BO{BestOf} — HỒI MÁU TỐI ĐA 3 LẦN/HIỆP!", 2.8f);
             GameAudio.I.PlayMusic(GameMusic.Boss);
 
             if (isHostTrigger) BroadcastPvpState();
@@ -382,7 +461,7 @@ namespace AbyssGame
         {
             var cam = OrbitCamera3D.Instance;
             if (cam == null || _dw == null || _dw.LocalHero == null) return;
-            cam.Yaw = (_dw.LocalHero == Fighter0) ? 0f : 180f;
+            cam.Yaw = (_dw.LocalHero.CombatFaction == 0) ? 0f : 180f;
             cam.Pitch = 20f;
         }
 
@@ -400,7 +479,7 @@ namespace AbyssGame
 
         private void Update()
         {
-            if (Fighter0 == null || Fighter1 == null) return;
+            if (Team0Fighters.Count == 0 || Team1Fighters.Count == 0) return;
 
             float dt = Time.deltaTime;
 
@@ -446,8 +525,7 @@ namespace AbyssGame
                         {
                             Phase = PvpDuelPhase.Fighting;
                             PhaseTimer = RoundDurationSec;
-                            if (Fighter0 != null) Fighter0.MovementLocked = false;
-                            if (Fighter1 != null) Fighter1.MovementLocked = false;
+                            SetAllFightersMovementLocked(false);
                             SetBarriersActive(false);
                             CharacterVisualFactory.SpawnBurst(SpawnPos0 + new Vector3(0f, 1.2f, 2.4f), new Color(1f, 0.82f, 0.3f), 2.5f, 0.35f);
                             CharacterVisualFactory.SpawnBurst(SpawnPos1 + new Vector3(0f, 1.2f, -2.4f), new Color(1f, 0.3f, 0.24f), 2.5f, 0.35f);
@@ -478,25 +556,27 @@ namespace AbyssGame
                         }
                         else
                         {
-                            CheckCenterRunePickup(Fighter0);
-                            if (CenterRuneReady) CheckCenterRunePickup(Fighter1);
+                            for (int i = 0; i < Team0Fighters.Count && CenterRuneReady; i++)
+                                CheckCenterRunePickup(Team0Fighters[i]);
+                            for (int i = 0; i < Team1Fighters.Count && CenterRuneReady; i++)
+                                CheckCenterRunePickup(Team1Fighters[i]);
                         }
 
-                        // Check KO or Timeout
-                        bool f0Dead = Fighter0.IsDead || Fighter0.Hp <= 0.1f;
-                        bool f1Dead = Fighter1.IsDead || Fighter1.Hp <= 0.1f;
-                        if (f0Dead || f1Dead || PhaseTimer <= 0f)
+                        // Check Team Elimination or Timeout
+                        bool t0Dead = AreAllDead(Team0Fighters);
+                        bool t1Dead = AreAllDead(Team1Fighters);
+                        if (t0Dead || t1Dead || PhaseTimer <= 0f)
                         {
-                            int winSlot;
-                            if (f0Dead && !f1Dead) winSlot = 1;
-                            else if (f1Dead && !f0Dead) winSlot = 0;
+                            int winTeam;
+                            if (t0Dead && !t1Dead) winTeam = 1;
+                            else if (t1Dead && !t0Dead) winTeam = 0;
                             else
                             {
-                                float p0 = Fighter0.Hp / Mathf.Max(1f, Fighter0.MaxHp);
-                                float p1 = Fighter1.Hp / Mathf.Max(1f, Fighter1.MaxHp);
-                                winSlot = p0 >= p1 ? 0 : 1;
+                                float p0 = GetTeamHpRatio(Team0Fighters);
+                                float p1 = GetTeamHpRatio(Team1Fighters);
+                                winTeam = p0 >= p1 ? 0 : 1;
                             }
-                            FinishRound(winSlot, byTimeout: !f0Dead && !f1Dead);
+                            FinishRound(winTeam, byTimeout: !t0Dead && !t1Dead);
                         }
                         break;
                     }
@@ -512,7 +592,7 @@ namespace AbyssGame
                                 MatchWinnerSlot = Score0 >= WinsNeeded ? 0 : 1;
                                 if (OrbitCamera3D.Instance != null)
                                     OrbitCamera3D.Instance.UIBlockingCursor = true;
-                                bool localWon = _dw != null && _dw.LocalHero != null && _dw.LocalHero.PartySlotIndex == MatchWinnerSlot;
+                                bool localWon = _dw != null && _dw.LocalHero != null && _dw.LocalHero.CombatFaction == MatchWinnerSlot;
                                 GameAudio.I.PlayMusic(localWon ? GameMusic.Victory : GameMusic.Defeat);
                                 BroadcastPvpState();
                                 OnMatchStateChanged?.Invoke();
@@ -536,30 +616,33 @@ namespace AbyssGame
             {
                 SetCenterRuneActive(false);
                 _centerRuneCooldown = CenterRuneRespawnDelay;
-                f.ReceiveHeal(f.MaxHp * 0.25f, f, true);
+                bool healedHp = f.PvpHealsRemaining > 0 && f.TryConsumePvpHealCharge(showWarning: false);
+                if (healedHp)
+                    f.ReceiveHeal(f.MaxHp * 0.25f, f, true);
                 f.Mana = Mathf.Min(f.MaxMana, f.Mana + f.MaxMana * 0.35f);
                 f.AddShield(f.MaxHp * 0.15f);
                 GameAudio.I.PlaySfx(GameSfx.Heal, 0.9f);
                 CharacterVisualFactory.SpawnBurst(f.transform.position + Vector3.up, new Color(1f, 0.88f, 0.38f), 2.8f, 0.45f);
-                _dw?.ShowBanner($"[{f.DisplayName}] ĐÃ CHIẾM CỔ NGỮ HỒI PHỤC (+25% HP / +15% KHIÊN)!", 3.2f);
+                string runeMsg = healedHp
+                    ? $"[{f.DisplayName}] CHIẾM CỔ NGỮ (+25% HP / +15% KHIÊN — Còn {f.PvpHealsRemaining}/3 lượt hồi)!"
+                    : $"[{f.DisplayName}] CHIẾM CỔ NGỮ (+15% KHIÊN & MANA — Đã hết 3/3 lượt hồi HP)!";
+                _dw?.ShowBanner(runeMsg, 3.2f);
                 BroadcastPvpState();
             }
         }
 
-        private void FinishRound(int winSlot, bool byTimeout)
+        private void FinishRound(int winTeam, bool byTimeout)
         {
             Phase = PvpDuelPhase.RoundOver;
             PhaseTimer = RoundOverDurationSec;
-            LastRoundWinnerSlot = winSlot;
-            if (winSlot == 0) Score0++;
+            LastRoundWinnerSlot = winTeam;
+            if (winTeam == 0) Score0++;
             else Score1++;
 
-            if (Fighter0 != null) Fighter0.MovementLocked = true;
-            if (Fighter1 != null) Fighter1.MovementLocked = true;
+            SetAllFightersMovementLocked(true);
 
-            ActorUnit winner = winSlot == 0 ? Fighter0 : Fighter1;
-            string winName = winner != null ? winner.DisplayName : $"Đấu sĩ {winSlot + 1}";
-            string cause = byTimeout ? "HẾT GIỜ (NHIỀU MÁU HƠN)" : "HẠ GỤC!";
+            string winName = GetTeamDisplayName(winTeam);
+            string cause = byTimeout ? "HẾT GIỜ (NHIỀU MÁU HƠN)" : (Is2v2 ? "QUÉT SẠCH ĐỐI THỦ!" : "HẠ GỤC!");
             _dw?.ShowBanner($"{cause}  {winName} THẮNG HIỆP {CurrentRound}  ({Score0} — {Score1})", 3.4f);
 
             if (!byTimeout)
@@ -619,8 +702,7 @@ namespace AbyssGame
             else if (nextPhase == PvpDuelPhase.Fighting && phaseChanged)
             {
                 Phase = PvpDuelPhase.Fighting;
-                if (Fighter0 != null) Fighter0.MovementLocked = false;
-                if (Fighter1 != null) Fighter1.MovementLocked = false;
+                SetAllFightersMovementLocked(false);
                 SetBarriersActive(false);
                 GameAudio.I.PlaySfx(GameSfx.BossRoar, 0.85f);
                 _dw?.ShowBanner("CHIẾN ĐẤU!", 1.8f);
@@ -629,10 +711,8 @@ namespace AbyssGame
             {
                 Phase = PvpDuelPhase.RoundOver;
                 LastRoundWinnerSlot = winnerSlot;
-                if (Fighter0 != null) Fighter0.MovementLocked = true;
-                if (Fighter1 != null) Fighter1.MovementLocked = true;
-                ActorUnit w = winnerSlot == 0 ? Fighter0 : Fighter1;
-                string wName = w != null ? w.DisplayName : $"Đấu sĩ {winnerSlot + 1}";
+                SetAllFightersMovementLocked(true);
+                string wName = GetTeamDisplayName(winnerSlot);
                 _dw?.ShowBanner($"HIỆP {CurrentRound}: {wName} CHIẾN THẮNG!  ({Score0} — {Score1})", 3.4f);
                 GameAudio.I.PlaySfx(GameSfx.LevelUp, 0.9f);
             }
@@ -640,11 +720,10 @@ namespace AbyssGame
             {
                 Phase = PvpDuelPhase.MatchOver;
                 MatchWinnerSlot = winnerSlot;
-                if (Fighter0 != null) Fighter0.MovementLocked = true;
-                if (Fighter1 != null) Fighter1.MovementLocked = true;
+                SetAllFightersMovementLocked(true);
                 if (OrbitCamera3D.Instance != null)
                     OrbitCamera3D.Instance.UIBlockingCursor = true;
-                bool localWon = _dw != null && _dw.LocalHero != null && _dw.LocalHero.PartySlotIndex == MatchWinnerSlot;
+                bool localWon = _dw != null && _dw.LocalHero != null && _dw.LocalHero.CombatFaction == MatchWinnerSlot;
                 GameAudio.I.PlayMusic(localWon ? GameMusic.Victory : GameMusic.Defeat);
             }
             else

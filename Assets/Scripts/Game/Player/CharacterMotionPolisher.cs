@@ -371,11 +371,14 @@ namespace AbyssGame
                 float desiredBank = (actualPlanarSpeed > 1.5f && grounded)
                     ? Mathf.Clamp(-yawVel * 0.022f, -7.5f, 7.5f)
                     : 0f;
-                float desiredPitch = (_unit.IsSprinting && actualPlanarSpeed > 2.5f && grounded) ? 6.0f : 0f;
+                float desiredPitch = _unit.IsBlocking
+                    ? 7.5f
+                    : ((_unit.IsSprinting && actualPlanarSpeed > 2.5f && grounded) ? 6.0f : 0f);
+                float targetSquash = _unit.IsBlocking ? 0.94f : 1f;
 
                 _currentBankZ = Mathf.Lerp(_currentBankZ, desiredBank, 1f - Mathf.Exp(-12f * dt));
                 _currentPitchX = Mathf.Lerp(_currentPitchX, desiredPitch, 1f - Mathf.Exp(-12f * dt));
-                _squashY = Mathf.Lerp(_squashY, 1f, 1f - Mathf.Exp(-16f * dt));
+                _squashY = Mathf.Lerp(_squashY, targetSquash, 1f - Mathf.Exp(-16f * dt));
 
                 Vector3 flinchOff = Vector3.zero;
                 if (_flinchTimer > 0f)
