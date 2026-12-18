@@ -36,6 +36,14 @@ namespace AbyssGame
         private readonly Dictionary<ActorUnit, int> _monsterToNetId = new Dictionary<ActorUnit, int>(64);
         private int _nextMonsterNetId = 1;
         private float _syncTimer;
+        private float _lastImmediateSnapTime;
+        private bool _dirtySnapshotPending;
+
+        public void RequestImmediateSnapshot()
+        {
+            if (!LanRoomBridge.IsLanActive || !LanRoomBridge.I.IsHosting) return;
+            _dirtySnapshotPending = true;
+        }
 
         private readonly List<NetHeroSnap> _heroSnapScratch = new List<NetHeroSnap>(4);
         private readonly List<NetMonsterSnap> _monsterSnapScratch = new List<NetMonsterSnap>(32);
@@ -268,23 +276,29 @@ namespace AbyssGame
         }
 
         // =====================================================================
-        // 15 HZ STATE SNAPSHOT PUMP
+        // REALTIME STATE SNAPSHOT PUMP (25 Hz IN PVP / 16 Hz IN CO-OP + EVENT-DRIVEN)
         // =====================================================================
 
         private void Update()
         {
             if (!LanRoomBridge.IsLanActive || _dw == null) return;
 
+            float interval = _dw.IsPvpDuelMode ? 0.040f : 0.062f; // 25 Hz in PvP for crisp realtime duels
             _syncTimer -= Time.unscaledDeltaTime;
-            if (_syncTimer > 0f) return;
-            _syncTimer = 0.066f; // ~15 Hz smooth state replication
 
             if (LanRoomBridge.I.IsHosting)
             {
+                bool immediateDue = _dirtySnapshotPending && (Time.unscaledTime - _lastImmediateSnapTime) >= 0.025f;
+                if (_syncTimer > 0f && !immediateDue) return;
+                _syncTimer = interval;
+                _dirtySnapshotPending = false;
+                _lastImmediateSnapTime = Time.unscaledTime;
                 SendHostWorldSnapshot();
             }
             else if (LanRoomBridge.I.IsConnectedClient)
             {
+                if (_syncTimer > 0f) return;
+                _syncTimer = interval;
                 SendClientLocalHeroState();
             }
         }
@@ -299,34 +313,44 @@ namespace AbyssGame
                 _heroSnapScratch.Add(PackHeroSnap(h));
             }
 
-            _monsterSnapScratch.Clear();
-            foreach (var kv in _netMonsters)
+            NetMonsterSnap[] monsterArr = null;
+            if (!_dw.IsPvpDuelMode && _netMonsters.Count > 0)
             {
-                var m = kv.Value;
-                if (m == null) continue;
-                int phase = 1;
-                if (m.IsBoss && AbyssalBossAI.ActiveBoss != null)
-                    phase = AbyssalBossAI.ActiveBoss.Phase;
-                int fl = (m.IsDead ? 1 : 0) | (m.IsStaggered ? 2 : 0);
-                _monsterSnapScratch.Add(new NetMonsterSnap
+                _monsterSnapScratch.Clear();
+                foreach (var kv in _netMonsters)
                 {
-                    id = kv.Key,
-                    x = m.transform.position.x,
-                    y = m.transform.position.y,
-                    z = m.transform.position.z,
-                    yaw = m.transform.eulerAngles.y,
-                    hp = m.Hp,
-                    maxHp = m.MaxHp,
-                    phase = phase,
-                    flags = fl
-                });
+                    var m = kv.Value;
+                    if (m == null) continue;
+                    int phase = 1;
+                    if (m.IsBoss && AbyssalBossAI.ActiveBoss != null)
+                        phase = AbyssalBossAI.ActiveBoss.Phase;
+                    int fl = (m.IsDead ? 1 : 0) | (m.IsStaggered ? 2 : 0);
+                    _monsterSnapScratch.Add(new NetMonsterSnap
+                    {
+                        id = kv.Key,
+                        x = m.transform.position.x,
+                        y = m.transform.position.y,
+                        z = m.transform.position.z,
+                        yaw = m.transform.eulerAngles.y,
+                        hp = m.Hp,
+                        maxHp = m.MaxHp,
+                        phase = phase,
+                        flags = fl
+                    });
+                }
+                monsterArr = _monsterSnapScratch.ToArray();
             }
+
+            int roundTag = (_dw.IsPvpDuelMode && PvpDuelArenaController.Instance != null)
+                ? PvpDuelArenaController.Instance.CurrentRound
+                : 0;
 
             LanRoomBridge.I.SendPacketFromHost(new LobbyNetMsg
             {
                 op = "world_snap",
+                pvpRound = roundTag,
                 heroSnaps = _heroSnapScratch.ToArray(),
-                monsterSnaps = _monsterSnapScratch.ToArray()
+                monsterSnaps = monsterArr
             });
         }
 
@@ -375,11 +399,16 @@ namespace AbyssGame
 
         private static int PackHeroFlags(ActorUnit h)
         {
+            int healsBits = Mathf.Clamp(h.PvpHealsRemaining, 0, 3) << 8;
             return (h.IsDead ? 1 : 0)
                  | (h.IsDowned ? 2 : 0)
                  | (h.IsWalking ? 4 : 0)
                  | (h.IsSprinting ? 8 : 0)
-                 | (h.InBearForm ? 16 : 0);
+                 | (h.InBearForm ? 16 : 0)
+                 | (h.IsBlocking ? 32 : 0)
+                 | (h.IsStaggered ? 64 : 0)
+                 | (h.IsCcImmune ? 128 : 0)
+                 | healsBits;
         }
 
         // =====================================================================
@@ -409,6 +438,9 @@ namespace AbyssGame
                             mirror.SetTargetState(new Vector3(msg.px, msg.py, msg.pz), msg.yaw, msg.spd);
                         u.IsWalking = (msg.flags & 4) != 0;
                         u.IsSprinting = (msg.flags & 8) != 0;
+                        bool clientBlocking = (msg.flags & 32) != 0;
+                        if (u.IsBlocking != clientBlocking)
+                            u.SetBlocking(clientBlocking, fromNetwork: true);
                         break;
                     }
 
@@ -417,17 +449,33 @@ namespace AbyssGame
                         ActorUnit u = FindHeroBySlot(msg.slot);
                         if (u == null || u.IsLocalPlayer) return;
 
-                        // Snap hero cleanly near their reported cast position before executing authoritative action
+                        // Snap hero cleanly to exact reported cast position BEFORE authoritative hit detection!
                         var mirror = u.GetComponent<RemoteActorMirror>();
                         Vector3 castPos = new Vector3(msg.px, msg.py, msg.pz);
-                        if (mirror != null && Vector3.Distance(u.transform.position, castPos) < 4.5f)
-                            mirror.SetTargetState(castPos, msg.yaw, 0f, snapIfFar: false);
+                        if (mirror != null)
+                            mirror.SnapPositionForAction(castPos, msg.yaw);
 
                         ExecuteMirroredHeroAction(u, (NetHeroActionKind)msg.actKind, msg.skillSlot,
                             new Vector3(msg.dx, 0f, msg.dz), new Vector3(msg.ax, msg.ay, msg.az));
 
-                        // Relay to all clients so everyone sees this player's swing/skill VFX
-                        LanRoomBridge.I.BroadcastRaw(rawJson);
+                        // Cleanly re-broadcast to all clients (never forwards stale client peerId / targetPeerId)
+                        LanRoomBridge.I.SendPacketFromHost(new LobbyNetMsg
+                        {
+                            op = "hero_act",
+                            slot = msg.slot,
+                            actKind = msg.actKind,
+                            skillSlot = msg.skillSlot,
+                            dx = msg.dx,
+                            dz = msg.dz,
+                            ax = msg.ax,
+                            ay = msg.ay,
+                            az = msg.az,
+                            px = msg.px,
+                            py = msg.py,
+                            pz = msg.pz,
+                            yaw = msg.yaw
+                        });
+                        RequestImmediateSnapshot();
                         break;
                     }
 
@@ -467,6 +515,13 @@ namespace AbyssGame
             {
                 case "world_snap":
                     {
+                        // Drop stale in-flight snapshots from a previous PvP round so round transitions never ghost-kill!
+                        if (_dw.IsPvpDuelMode && PvpDuelArenaController.Instance != null)
+                        {
+                            if (msg.pvpRound > 0 && msg.pvpRound != PvpDuelArenaController.Instance.CurrentRound)
+                                break;
+                        }
+
                         if (msg.heroSnaps != null)
                         {
                             for (int i = 0; i < msg.heroSnaps.Length; i++)
@@ -475,14 +530,22 @@ namespace AbyssGame
                                 ActorUnit u = FindHeroBySlot(hs.slot);
                                 if (u == null) continue;
 
+                                bool hostDead = (hs.flags & 1) != 0;
+                                bool hostDown = (hs.flags & 2) != 0;
+                                bool hostBlocking = (hs.flags & 32) != 0;
+                                bool hostStaggered = (hs.flags & 64) != 0;
+                                int hostPvpHeals = (hs.flags >> 8) & 3;
+
+                                if (u.IsPvpFighter)
+                                    u.SyncPvpHealsFromNetwork(hostPvpHeals);
+
                                 if (u.IsLocalPlayer)
                                 {
-                                    // Accept authoritative HP/Shield/Death/Revive updates from Host while keeping crisp local movement!
+                                    // Accept authoritative HP/Shield/Death/Revive/Stagger updates from Host while keeping crisp local movement!
                                     if (hs.maxHp > 1f) u.MaxHp = hs.maxHp;
                                     u.Hp = Mathf.Clamp(hs.hp, 0f, u.MaxHp);
                                     u.Shield = Mathf.Max(0f, hs.shield);
-                                    bool hostDown = (hs.flags & 2) != 0;
-                                    bool hostDead = (hs.flags & 1) != 0;
+                                    u.IsStaggered = hostStaggered;
                                     if (hostDead && !u.IsDead)
                                         u.ForceNetworkDeath();
                                     else if (!hostDown && !hostDead && (u.IsDowned || u.IsDead))
@@ -500,8 +563,16 @@ namespace AbyssGame
                                 u.Mana = Mathf.Clamp(hs.mana, 0f, u.MaxMana);
                                 u.IsWalking = (hs.flags & 4) != 0;
                                 u.IsSprinting = (hs.flags & 8) != 0;
-                                u.IsDead = (hs.flags & 1) != 0;
-                                u.IsDowned = (hs.flags & 2) != 0;
+                                u.IsStaggered = hostStaggered;
+                                if (u.IsBlocking != hostBlocking)
+                                    u.SetBlocking(hostBlocking, fromNetwork: true);
+
+                                if (hostDead && !u.IsDead)
+                                    u.ForceNetworkDeath();
+                                else if (!hostDead && u.IsDead)
+                                    u.Revive(Mathf.Clamp01(u.Hp / Mathf.Max(1f, u.MaxHp)));
+                                else
+                                    u.IsDowned = hostDown;
                             }
                         }
 
@@ -544,6 +615,9 @@ namespace AbyssGame
 
                         ActorUnit u = FindHeroBySlot(msg.slot);
                         if (u == null || u.IsLocalPlayer) return;
+                        var mirror = u.GetComponent<RemoteActorMirror>();
+                        if (mirror != null && (Mathf.Abs(msg.px) > 0.001f || Mathf.Abs(msg.pz) > 0.001f))
+                            mirror.SnapPositionForAction(new Vector3(msg.px, msg.py, msg.pz), msg.yaw);
                         ExecuteMirroredHeroAction(u, kind, msg.skillSlot,
                             new Vector3(msg.dx, 0f, msg.dz), new Vector3(msg.ax, msg.ay, msg.az));
                         break;

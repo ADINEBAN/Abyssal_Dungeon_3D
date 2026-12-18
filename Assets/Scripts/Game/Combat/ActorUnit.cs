@@ -477,15 +477,25 @@ namespace AbyssGame
                 Hp = MaxHp;
             }
 
-            if (isEnemyOfLocal && !IsLocalPlayer)
+            if (Application.isPlaying)
             {
                 if (_hpBarRoot != null) Destroy(_hpBarRoot.gameObject);
                 _hpBarRoot = null;
                 _hpBarFill = null;
                 _nameLabel = null;
                 _nameShadowLabel = null;
-                BuildOverheadBar(new Color(0.92f, 0.18f, 0.22f), 2.26f);
-                if (_nameLabel != null) _nameLabel.color = new Color(1.0f, 0.56f, 0.52f, 0.98f);
+                if (isEnemyOfLocal)
+                {
+                    BuildOverheadBar(new Color(0.95f, 0.14f, 0.18f, 0.98f), 2.28f, forceEnemyStyle: true);
+                    if (_nameLabel != null) _nameLabel.color = new Color(1.0f, 0.44f, 0.42f, 0.98f);
+                }
+                else
+                {
+                    BuildOverheadBar(new Color(0.18f, 0.84f, 0.38f, 0.98f), 2.28f, forceEnemyStyle: false);
+                    if (_nameLabel != null) _nameLabel.color = IsLocalPlayer
+                        ? new Color(0.68f, 1.0f, 0.72f, 0.98f)
+                        : new Color(0.48f, 0.96f, 0.60f, 0.98f);
+                }
             }
         }
 
@@ -792,7 +802,7 @@ namespace AbyssGame
             AttachOverheadFollower(root, yOffset);
         }
 
-        private void BuildOverheadBar(Color fillColor, float yOffset)
+        private void BuildOverheadBar(Color fillColor, float yOffset, bool forceEnemyStyle = false)
         {
             var root = new GameObject("OverheadBar");
             root.transform.SetParent(transform, false);
@@ -800,13 +810,15 @@ namespace AbyssGame
             _hpBarRoot = root.transform;
             AttachOverheadFollower(root, yOffset);
 
-            bool isAlly = Team == Team.Hero;
+            bool isAlly = Team == Team.Hero && !forceEnemyStyle;
             bool isHumanTeammate = isAlly && PartySlotIndex >= 0 && PartySlotIndex < 4
                 && GameSession.I != null && GameSession.I.Party != null
                 && GameSession.I.Party[PartySlotIndex] != null && GameSession.I.Party[PartySlotIndex].isHuman;
 
-            float barW = isAlly ? 0.64f : (IsBoss ? 1.45f : (IsElite || IsMiniBoss ? 1.12f : 0.88f));
-            float barH = isAlly ? 0.052f : (IsBoss ? 0.11f : 0.078f);
+            float barW = IsPvpFighter ? (forceEnemyStyle ? 0.86f : 0.80f)
+                : (isAlly ? 0.64f : (IsBoss ? 1.45f : (IsElite || IsMiniBoss ? 1.12f : 0.88f)));
+            float barH = IsPvpFighter ? (forceEnemyStyle ? 0.074f : 0.066f)
+                : (isAlly ? 0.052f : (IsBoss ? 0.11f : 0.078f));
 
             // Reuse shared static materials & cube mesh (0 Material allocations & 0 Collider destroys per monster!)
             if (_sharedBarBorderMat == null)
@@ -817,7 +829,9 @@ namespace AbyssGame
             CreateSharedBarQuad("Border", root.transform, new Vector3(0f, 0f, 0.004f), new Vector3(barW + 0.05f, barH + 0.04f, 0.014f), _sharedBarBorderMat);
             CreateSharedBarQuad("Bg", root.transform, Vector3.zero, new Vector3(barW, barH, 0.018f), _sharedBarBgMat);
 
-            Color tonedFill = isAlly ? new Color(0.24f, 0.64f, 0.36f, 0.92f) : fillColor;
+            Color tonedFill = forceEnemyStyle
+                ? fillColor
+                : (IsPvpFighter ? new Color(0.18f, 0.84f, 0.38f, 0.98f) : (isAlly ? new Color(0.24f, 0.64f, 0.36f, 0.92f) : fillColor));
             var fMat = GetSharedBarFillMat(tonedFill);
             var fillHolder = new GameObject("FillPivot");
             fillHolder.transform.SetParent(root.transform, false);
@@ -1165,6 +1179,11 @@ namespace AbyssGame
             for (int i = 0; i < Statuses.Count; i++)
                 if (GameDB.IsDebuff(Statuses[i].type)) return true;
             return false;
+        }
+
+        public void SyncPvpHealsFromNetwork(int remaining)
+        {
+            PvpHealsRemaining = Mathf.Clamp(remaining, 0, MaxPvpHealsPerRound);
         }
 
         public bool TryConsumePvpHealCharge(bool showWarning = true)
@@ -2510,11 +2529,15 @@ namespace AbyssGame
 
             float effectiveTotalDmg = absorbed + finalDmg;
 
-            // On Co-op Clients, Host owns authoritative Monster & remote Hero HP/deaths;
-            // Clients still display crisp hit popups/flashes/SFX locally without desyncing HP.
-            bool clientVisualOnly = CoopDungeonSync.IsClient && (Team == Team.Monster || !IsLocalPlayer);
+            // On Clients, Host owns authoritative Monster, remote Hero, and ALL PvP Fighter HP/deaths;
+            // Clients still display crisp hit popups/flashes/SFX locally without HP desync/rubberbanding.
+            bool clientVisualOnly = CoopDungeonSync.IsClient && (Team == Team.Monster || !IsLocalPlayer || IsPvpFighter);
             if (!clientVisualOnly && finalDmg > 0f)
+            {
                 Hp = Mathf.Max(0f, Hp - finalDmg);
+                if (IsPvpFighter && CoopDungeonSync.IsHost)
+                    CoopDungeonSync.Instance?.RequestImmediateSnapshot();
+            }
 
             // Lifesteal for attacker
             if (attacker != null && !attacker.IsDead && !attacker.IsDowned)
@@ -2627,9 +2650,13 @@ namespace AbyssGame
             if (IsDead || IsDowned) return;
             float dmg = Mathf.Round(amount);
             if (dmg < 1f) return;
-            bool clientVisualOnly = CoopDungeonSync.IsClient && (Team == Team.Monster || !IsLocalPlayer);
+            bool clientVisualOnly = CoopDungeonSync.IsClient && (Team == Team.Monster || !IsLocalPlayer || IsPvpFighter);
             if (!clientVisualOnly)
+            {
                 Hp = Mathf.Max(0f, Hp - dmg);
+                if (IsPvpFighter && CoopDungeonSync.IsHost)
+                    CoopDungeonSync.Instance?.RequestImmediateSnapshot();
+            }
             if (AbyssDirectorAI.Instance != null && Team == Team.Monster)
                 AbyssDirectorAI.Instance.RecordDamageDealt(dmg);
             float dotY = Controller != null ? Controller.height * 0.82f : 1.65f;
@@ -2640,9 +2667,16 @@ namespace AbyssGame
         public void ReceiveHeal(float amount, ActorUnit healer, bool popup = true)
         {
             if (IsDead || IsDowned || amount <= 0.5f) return;
+            bool clientVisualOnly = CoopDungeonSync.IsClient && IsPvpFighter;
             float before = Hp;
-            Hp = Mathf.Min(MaxHp, Hp + amount);
-            float actual = Hp - before;
+            float actual = clientVisualOnly ? Mathf.Min(amount, Mathf.Max(0f, MaxHp - Hp)) : 0f;
+            if (!clientVisualOnly)
+            {
+                Hp = Mathf.Min(MaxHp, Hp + amount);
+                actual = Hp - before;
+                if (IsPvpFighter && CoopDungeonSync.IsHost && actual > 0.5f)
+                    CoopDungeonSync.Instance?.RequestImmediateSnapshot();
+            }
             if (actual > 0.5f)
             {
                 if (AbyssDirectorAI.Instance != null && Team == Team.Hero && !IsSummon)
@@ -2669,6 +2703,7 @@ namespace AbyssGame
             Stamina = MaxStamina;
             if (_motionPolisher != null) _motionPolisher.SetDeadBool(false);
             else if (Anim != null) Anim.SetBool(HashDead, false);
+            if (_hpBarRoot != null) _hpBarRoot.gameObject.SetActive(true);
             CharacterVisualFactory.SpawnBurst(transform.position + Vector3.up, new Color(1f, 0.92f, 0.5f), 2.2f, 0.5f);
             CharacterVisualFactory.SpawnFloatingText(transform.position + Vector3.up * 2.2f, "HỒI SINH!", new Color(1f, 0.92f, 0.4f), 1.2f);
         }

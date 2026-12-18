@@ -63,6 +63,7 @@ namespace AbyssGame
         private float _centerRuneCooldown;
         private int _lastCountdownInt = -1;
         private float _stateSyncTimer;
+        private bool _brazierVfxAttached;
 
         private void Awake()
         {
@@ -112,9 +113,9 @@ namespace AbyssGame
         public string GetTeamDisplayName(int teamIdx)
         {
             var list = teamIdx == 0 ? Team0Fighters : Team1Fighters;
-            if (list.Count <= 0) return teamIdx == 0 ? "ĐỘI VÀNG" : "ĐỘI ĐỎ";
+            if (list.Count <= 0) return teamIdx == 0 ? "ĐỘI XANH" : "ĐỘI ĐỎ";
             if (!Is2v2) return list[0] != null ? list[0].DisplayName : $"Đấu sĩ {teamIdx + 1}";
-            return teamIdx == 0 ? "ĐỘI VÀNG" : "ĐỘI ĐỎ";
+            return teamIdx == 0 ? "ĐỘI XANH" : "ĐỘI ĐỎ";
         }
 
         public string GetTeamRosterLine(int teamIdx)
@@ -173,15 +174,16 @@ namespace AbyssGame
 
         private void AttachRuntimeArenaBrazierVfx()
         {
-            if (!Application.isPlaying || _arenaRoot == null) return;
+            if (_brazierVfxAttached || !Application.isPlaying || _arenaRoot == null) return;
+            _brazierVfxAttached = true;
             var vfxMgr = VFXManager.EnsureInstance();
             if (vfxMgr == null) return;
-            for (int i = 0; i < 8; i++)
+            // Attach lightweight fire VFX only to the 4 lit braziers (cuts GPU particle load by 75% in 2v2!)
+            for (int i = 0; i < 8; i += 2)
             {
                 Transform b = _arenaRoot.transform.Find("Brazier_" + i);
                 if (b == null) continue;
-                vfxMgr.SpawnLoopingVFX(VFXType.Env_BrazierFire, b, new Vector3(0f, 1.56f, 0f), Quaternion.identity, new Color(1.0f, 0.56f, 0.24f), 0.9f);
-                vfxMgr.SpawnLoopingVFX(VFXType.Env_RisingEmbers, b, new Vector3(0f, 1.72f, 0f), Quaternion.identity, new Color(1.0f, 0.65f, 0.28f), 0.85f);
+                vfxMgr.SpawnLoopingVFX(VFXType.Env_BrazierFire, b, new Vector3(0f, 1.56f, 0f), Quaternion.identity, new Color(1.0f, 0.56f, 0.24f), 0.85f);
             }
         }
 
@@ -200,6 +202,7 @@ namespace AbyssGame
             Material darkIron = PbrMaterialLibrary.WroughtIron();
             Material goldTrim = PbrMaterialLibrary.RunicGold();
             Material crimsonGlow = PbrMaterialLibrary.AbyssalCrystal(new Color(0.88f, 0.16f, 0.14f), new Color(1.0f, 0.28f, 0.18f), 2.2f);
+            Material emeraldGlow = PbrMaterialLibrary.AbyssalCrystal(new Color(0.16f, 0.84f, 0.36f), new Color(0.28f, 0.96f, 0.48f), 2.2f);
             Material goldGlow = PbrMaterialLibrary.AbyssalCrystal(new Color(0.96f, 0.76f, 0.24f), new Color(1.0f, 0.85f, 0.32f), 2.4f);
 
             // 1. Main Stone Cathedral Floor Slab (34x34m, crisp brick tile UV scale)
@@ -226,13 +229,13 @@ namespace AbyssGame
             CharacterVisualFactory.Prim(PrimitiveType.Cube, "MidlineGoldStrip", arenaRoot.transform,
                 new Vector3(0f, 0.018f, 0f), new Vector3(27.5f, 0.016f, 0.16f), goldTrim);
 
-            // 3. North & South Starting Platforms (Fighter 0 Gold South, Fighter 1 Crimson North)
-            BuildSpawnPlatform(arenaRoot.transform, SpawnPos0, goldGlow, goldTrim, "SpawnDais_South_P1");
+            // 3. North & South Starting Platforms (Team 0 Green South, Team 1 Crimson North)
+            BuildSpawnPlatform(arenaRoot.transform, SpawnPos0, emeraldGlow, goldTrim, "SpawnDais_South_P1");
             BuildSpawnPlatform(arenaRoot.transform, SpawnPos1, crimsonGlow, goldTrim, "SpawnDais_North_P2");
 
-            // 4. Countdown Force Barriers (translucent bronze-crimson gates released at FIGHT!)
-            Material barMat0 = CharacterVisualFactory.MakeTransparentMat(new Color(0.95f, 0.78f, 0.25f, 0.32f), new Color(1f, 0.82f, 0.30f) * 0.7f);
-            Material barMat1 = CharacterVisualFactory.MakeTransparentMat(new Color(0.95f, 0.22f, 0.20f, 0.32f), new Color(1f, 0.28f, 0.22f) * 0.7f);
+            // 4. Countdown Force Barriers (translucent emerald-crimson gates released at FIGHT!)
+            Material barMat0 = CharacterVisualFactory.MakeTransparentMat(new Color(0.20f, 0.86f, 0.40f, 0.32f), new Color(0.28f, 0.95f, 0.46f) * 0.7f);
+            Material barMat1 = CharacterVisualFactory.MakeTransparentMat(new Color(0.95f, 0.20f, 0.20f, 0.32f), new Color(1f, 0.28f, 0.22f) * 0.7f);
             _barrier0 = BuildCountdownBarrier(arenaRoot.transform, SpawnPos0 + new Vector3(0f, 0f, 2.4f), barMat0, goldTrim, "CountdownBarrier_P1");
             _barrier1 = BuildCountdownBarrier(arenaRoot.transform, SpawnPos1 + new Vector3(0f, 0f, -2.4f), barMat1, goldTrim, "CountdownBarrier_P2");
 

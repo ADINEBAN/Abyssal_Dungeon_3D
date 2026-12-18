@@ -911,7 +911,9 @@ namespace AbyssGame
             bool is2v2 = GameSession.I != null && GameSession.I.IsPvp2v2;
             int fighterCount = is2v2 ? 4 : 2;
             bool netActive = LanRoomBridge.IsLanActive;
-            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, fighterCount - 1) : 0;
+            int localSlot = LanRoomBridge.LiveInstance != null
+                ? Mathf.Clamp(LanRoomBridge.LiveInstance.LocalSlotIndex, 0, fighterCount - 1)
+                : 0;
             int localTeam = is2v2 ? (localSlot < 2 ? 0 : 1) : localSlot;
             bool balanced = GameSession.I.PvpBalancedStats;
 
@@ -923,7 +925,7 @@ namespace AbyssGame
             PartyUnits.Clear();
             var team0 = new List<ActorUnit>(2);
             var team1 = new List<ActorUnit>(2);
-            string[] defaultBotNames = { GameSession.I.Profile.heroName, "Đồng Đội Vàng (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
+            string[] defaultBotNames = { "Đồng Đội Xanh (Bot)", "Đồng Đội Xanh (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
 
             for (int i = 0; i < fighterCount; i++)
             {
@@ -1048,13 +1050,15 @@ namespace AbyssGame
             bool is2v2 = GameSession.I != null && GameSession.I.IsPvp2v2;
             int fighterCount = is2v2 ? 4 : 2;
             bool netActive = LanRoomBridge.IsLanActive;
-            int localSlot = netActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, fighterCount - 1) : 0;
+            int localSlot = LanRoomBridge.LiveInstance != null
+                ? Mathf.Clamp(LanRoomBridge.LiveInstance.LocalSlotIndex, 0, fighterCount - 1)
+                : 0;
             int localTeam = is2v2 ? (localSlot < 2 ? 0 : 1) : localSlot;
             bool balanced = GameSession.I.PvpBalancedStats;
 
             var team0 = new List<ActorUnit>(2);
             var team1 = new List<ActorUnit>(2);
-            string[] defaultBotNames = { GameSession.I.Profile.heroName, "Đồng Đội Vàng (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
+            string[] defaultBotNames = { "Đồng Đội Xanh (Bot)", "Đồng Đội Xanh (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
 
             for (int i = 0; i < fighterCount; i++)
             {

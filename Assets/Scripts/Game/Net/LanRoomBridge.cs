@@ -625,13 +625,13 @@ namespace AbyssGame
             }
             if (IsConnectedClient)
             {
-                string teamLabel = is2v2 ? (LocalSlotIndex < 2 ? "Đội Vàng" : "Đội Đỏ") : $"Đấu sĩ #{LocalSlotIndex + 1}";
+                string teamLabel = is2v2 ? (LocalSlotIndex < 2 ? "Đội Xanh" : "Đội Đỏ") : $"Đấu sĩ #{LocalSlotIndex + 1}";
                 if (IsOnlineRelay && !string.IsNullOrEmpty(OnlineRoomCode))
                     return $"{modeTag} CLIENT • PHÒNG {OnlineRoomCode} ({teamLabel})";
                 return $"{modeTag} LAN CLIENT (Slot #{LocalSlotIndex + 1})";
             }
             if (is2v2)
-                return "ĐẤU ĐỘI 2v2 (BẠN + BOT VÀNG vs 2 BOT ĐỎ — HOẶC TẠO PHÒNG ONLINE 4 NGƯỜI)";
+                return "ĐẤU ĐỘI 2v2 (ĐỘI XANH vs ĐỘI ĐỎ — BẤM [ĐỔI PHE] TRÊN THẺ ĐỂ CHUYỂN ĐỘI)";
             return isPvp
                 ? "SOLO 1v1 (ĐẤU TẬP VỚI BOT AI — HOẶC TẠO PHÒNG ONLINE)"
                 : $"SINGLE-PLAYER + AI PARTY ({GameSession.I.ActivePartyCount()} Hunters)";
@@ -640,6 +640,9 @@ namespace AbyssGame
         // =====================================================================
         // MAIN-THREAD MESSAGE PUMP
         // =====================================================================
+
+        private readonly List<(LobbyNetMsg msg, string raw)> _frameQueueScratch = new List<(LobbyNetMsg, string)>(64);
+        private readonly Dictionary<int, int> _latestHeroStateIdx = new Dictionary<int, int>(4);
 
         private void Update()
         {
@@ -660,17 +663,35 @@ namespace AbyssGame
                 }
             }
 
-            int processed = 0;
-            while (processed < 128 && _inbox.TryDequeue(out string json))
+            _frameQueueScratch.Clear();
+            _latestHeroStateIdx.Clear();
+            int latestWorldSnapIdx = -1;
+
+            int pulled = 0;
+            while (pulled < 160 && _inbox.TryDequeue(out string json))
             {
-                processed++;
+                pulled++;
                 try
                 {
                     var msg = JsonUtility.FromJson<LobbyNetMsg>(json);
                     if (msg == null || string.IsNullOrEmpty(msg.op)) continue;
-                    HandleIncomingMessage(msg, json);
+                    int idx = _frameQueueScratch.Count;
+                    _frameQueueScratch.Add((msg, json));
+                    if (msg.op == "world_snap")
+                        latestWorldSnapIdx = idx;
+                    else if (msg.op == "hero_state")
+                        _latestHeroStateIdx[msg.slot] = idx;
                 }
                 catch { }
+            }
+
+            // Coalesce stale movement snapshots within the same frame while delivering EVERY reliable event in order!
+            for (int i = 0; i < _frameQueueScratch.Count; i++)
+            {
+                var item = _frameQueueScratch[i];
+                if (item.msg.op == "world_snap" && i != latestWorldSnapIdx) continue;
+                if (item.msg.op == "hero_state" && _latestHeroStateIdx.TryGetValue(item.msg.slot, out int newest) && i != newest) continue;
+                HandleIncomingMessage(item.msg, item.raw);
             }
         }
 
@@ -793,7 +814,7 @@ namespace AbyssGame
                     {
                         _peerToSlot.Remove(msg.peerId);
                         string leftName = $"Slot #{leftSlot + 1}";
-                        if (leftSlot >= 1 && leftSlot < 4 && GameSession.I.Party[leftSlot] != null)
+                        if (leftSlot >= 0 && leftSlot < 4 && leftSlot != LocalSlotIndex && GameSession.I.Party[leftSlot] != null)
                         {
                             var s = GameSession.I.Party[leftSlot];
                             leftName = s.playerName;
@@ -817,7 +838,7 @@ namespace AbyssGame
                 if (msg.op == "slot")
                 {
                     int assignedSlot = _peerToSlot.TryGetValue(msg.peerId, out int mapped) ? mapped : msg.slot;
-                    if (assignedSlot >= 1 && assignedSlot < 4 && GameSession.I.Party[assignedSlot] != null)
+                    if (assignedSlot >= 0 && assignedSlot < 4 && assignedSlot != LocalSlotIndex && GameSession.I.Party[assignedSlot] != null)
                     {
                         var s = GameSession.I.Party[assignedSlot];
                         s.isHuman = true;
@@ -832,6 +853,16 @@ namespace AbyssGame
                     return;
                 }
 
+                if (msg.op == "swap_team")
+                {
+                    int reqSlot = _peerToSlot.TryGetValue(msg.peerId, out int mapped) ? mapped : -1;
+                    if (reqSlot >= 0 && reqSlot < 4)
+                    {
+                        SwapSlotToOppositeTeamAsHost(reqSlot);
+                    }
+                    return;
+                }
+
                 // Forward remaining Dungeon packets to CoopDungeonSync
                 OnCoopMessage?.Invoke(msg, rawJson);
                 return;
@@ -842,12 +873,15 @@ namespace AbyssGame
             {
                 if (msg.op == "slot_assign")
                 {
-                    LocalSlotIndex = Mathf.Clamp(msg.slot, 1, 3);
+                    LocalSlotIndex = Mathf.Clamp(msg.slot, 0, 3);
                     if (!string.IsNullOrEmpty(msg.code)) OnlineRoomCode = msg.code;
+                    string teamDesc = (GameSession.I != null && GameSession.I.IsPvp2v2)
+                        ? (LocalSlotIndex < 2 ? "Đội Xanh" : "Đội Đỏ")
+                        : $"Slot #{LocalSlotIndex + 1}";
                     SetStatus(IsOnlineRelay
-                        ? $"ONLINE CLIENT • Phòng {OnlineRoomCode} • Bạn là Slot #{LocalSlotIndex + 1}"
-                        : $"LAN CLIENT • Bạn là Slot #{LocalSlotIndex + 1}");
-                    EmitRoomNotice($"Đã tham gia phòng {(string.IsNullOrEmpty(OnlineRoomCode) ? "LAN" : OnlineRoomCode)} thành công!");
+                        ? $"ONLINE CLIENT • Phòng {OnlineRoomCode} • Bạn là {teamDesc}"
+                        : $"LAN CLIENT • Bạn là {teamDesc}");
+                    EmitRoomNotice($"Vị trí của bạn: {teamDesc}!");
                     GameSession.I.NotifyPartyChanged();
                     return;
                 }
@@ -893,43 +927,87 @@ namespace AbyssGame
             }
         }
 
+        public void ResetLocalSlotToZero()
+        {
+            if (!IsConnectedClient) LocalSlotIndex = 0;
+        }
+
         private int FindFreeHumanSlot()
         {
             if (GameSession.I != null && GameSession.I.IsPvpDuelMode)
             {
                 if (GameSession.I.IsPvp2v2)
                 {
-                    // In 2v2, fill Enemy Team first (Slot 2), then Partner (Slot 1), then Enemy 2 (Slot 3)
-                    // so 2 real players joining a 2v2 room can face off immediately or team up cleanly!
-                    int[] order2v2 = { 2, 1, 3 };
+                    // Prefer opposing team from Host first, then Host's partner, then remaining slot
+                    int[] order2v2 = LocalSlotIndex < 2 ? new[] { 2, 1, 3, 0 } : new[] { 0, 3, 1, 2 };
                     for (int k = 0; k < order2v2.Length; k++)
                     {
                         int s = order2v2[k];
+                        if (s == LocalSlotIndex) continue;
                         if (GameSession.I.Party[s] == null || !GameSession.I.Party[s].active || !GameSession.I.Party[s].isHuman)
                             return s;
                     }
                     return -1;
                 }
-                // 1v1: only slot 1 is available
-                return (GameSession.I.Party[1] == null || !GameSession.I.Party[1].active || !GameSession.I.Party[1].isHuman) ? 1 : -1;
+                int opp = LocalSlotIndex == 0 ? 1 : 0;
+                return (GameSession.I.Party[opp] == null || !GameSession.I.Party[opp].active || !GameSession.I.Party[opp].isHuman) ? opp : -1;
             }
-            for (int i = 1; i < 4; i++)
+            for (int i = 0; i < 4; i++)
             {
+                if (i == LocalSlotIndex) continue;
                 if (GameSession.I.Party[i] == null || !GameSession.I.Party[i].active || !GameSession.I.Party[i].isHuman)
                     return i;
             }
             return -1;
         }
 
-        /// <summary>Host-only: swaps two lobby slots (1..3) so players/bots can move between Đội Vàng & Đội Đỏ in 2v2.</summary>
+        /// <summary>
+        /// Moves any lobby slot (0..3) to the opposite team in 2v2 (Slots 0,1 = Đội Xanh <-> Slots 2,3 = Đội Đỏ).
+        /// Works for Host/Offline on any card, and for Connected Clients on their own card via swap_team RPC!
+        /// </summary>
+        public void RequestSwapSlotTeam(int slot)
+        {
+            if (GameSession.I == null || !GameSession.I.IsPvp2v2) return;
+            if (slot < 0 || slot > 3) return;
+            if (IsConnectedClient)
+            {
+                if (slot != LocalSlotIndex) return;
+                SendToHost(new LobbyNetMsg { op = "swap_team", slot = LocalSlotIndex });
+                return;
+            }
+            SwapSlotToOppositeTeamAsHost(slot);
+        }
+
+        public bool SwapSlotToOppositeTeamAsHost(int slot)
+        {
+            if (IsConnectedClient || slot < 0 || slot > 3) return false;
+            var party = GameSession.I.Party;
+            int candA = slot < 2 ? 2 : 0;
+            int candB = slot < 2 ? 3 : 1;
+
+            // Prefer swapping with an AI Bot slot on the opposite team first so humans can team up freely!
+            int targetSlot;
+            bool aIsBot = party[candA] == null || !party[candA].isHuman;
+            bool bIsBot = party[candB] == null || !party[candB].isHuman;
+            if (aIsBot) targetSlot = candA;
+            else if (bIsBot) targetSlot = candB;
+            else targetSlot = (slot % 2 == 0) ? candA : candB;
+
+            return SwapLobbySlotsAsHost(slot, targetSlot);
+        }
+
+        /// <summary>Host/Offline: swaps any two lobby slots (0..3) and updates Host LocalSlotIndex + peer mappings cleanly.</summary>
         public bool SwapLobbySlotsAsHost(int slotA, int slotB)
         {
             if (IsConnectedClient || slotA == slotB) return false;
-            if (slotA < 1 || slotA > 3 || slotB < 1 || slotB > 3) return false;
+            if (slotA < 0 || slotA > 3 || slotB < 0 || slotB > 3) return false;
             var party = GameSession.I.Party;
             var tmp = party[slotA];
             party[slotA] = party[slotB];
             party[slotB] = tmp;
+
+            if (LocalSlotIndex == slotA) LocalSlotIndex = slotB;
+            else if (LocalSlotIndex == slotB) LocalSlotIndex = slotA;
 
             if (IsHosting)
             {

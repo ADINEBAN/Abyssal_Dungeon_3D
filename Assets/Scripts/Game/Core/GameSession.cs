@@ -507,7 +507,7 @@ namespace AbyssGame
         private void ApplyLocalUsernameToParty()
         {
             EnsureDefaultParty();
-            int localSlot = LanRoomBridge.IsLanActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 3) : 0;
+            int localSlot = LanRoomBridge.LiveInstance != null ? Mathf.Clamp(LanRoomBridge.LiveInstance.LocalSlotIndex, 0, 3) : 0;
             if (Party != null && localSlot >= 0 && localSlot < Party.Length && Party[localSlot] != null)
             {
                 Party[localSlot].playerName = Profile.heroName;
@@ -636,6 +636,8 @@ namespace AbyssGame
             EnsureDefaultParty();
             IsPvpDuelMode = enabled;
             PvpTeamSize = enabled ? Mathf.Clamp(teamSize, 1, 2) : 1;
+            if (LanRoomBridge.LiveInstance != null && !LanRoomBridge.LiveInstance.IsConnectedClient && (!enabled || PvpTeamSize == 1))
+                LanRoomBridge.LiveInstance.ResetLocalSlotToZero();
 
             if (enabled && PvpTeamSize == 1)
             {
@@ -659,20 +661,23 @@ namespace AbyssGame
             }
             else if (enabled && PvpTeamSize == 2)
             {
+                int hostSlot = (LanRoomBridge.LiveInstance != null && !LanRoomBridge.LiveInstance.IsConnectedClient)
+                    ? Mathf.Clamp(LanRoomBridge.LiveInstance.LocalSlotIndex, 0, 3)
+                    : 0;
                 int[] fallbackClasses =
                 {
                     Profile.selectedClass,
-                    (Profile.selectedClass + 9) % 10, // Partner (often support/complementary)
-                    (Profile.selectedClass + 2) % 10, // Enemy 1
-                    (Profile.selectedClass + 5) % 10  // Enemy 2
+                    (Profile.selectedClass + 9) % 10,
+                    (Profile.selectedClass + 2) % 10,
+                    (Profile.selectedClass + 5) % 10
                 };
-                string[] botNames = { Profile.heroName, "Đồng Đội Vàng (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
+                string[] botNames = { "Đồng Đội Xanh (Bot)", "Đồng Đội Xanh (Bot)", "Đấu Sĩ Đỏ 1 (Bot)", "Đấu Sĩ Đỏ 2 (Bot)" };
 
                 for (int i = 0; i < 4; i++)
                 {
                     if (Party[i] == null) Party[i] = new PartySlotInfo();
                     Party[i].active = true;
-                    if (i == 0)
+                    if (i == hostSlot)
                     {
                         Party[i].isHuman = true;
                         Party[i].playerName = Profile.heroName;
@@ -739,7 +744,7 @@ namespace AbyssGame
             }
 
             EnsureDefaultParty();
-            int localSlot = LanRoomBridge.IsLanActive ? Mathf.Clamp(LanRoomBridge.I.LocalSlotIndex, 0, 3) : 0;
+            int localSlot = LanRoomBridge.LiveInstance != null ? Mathf.Clamp(LanRoomBridge.LiveInstance.LocalSlotIndex, 0, 3) : 0;
             if (Party[localSlot] != null)
             {
                 Party[localSlot].classId = Profile.selectedClass;

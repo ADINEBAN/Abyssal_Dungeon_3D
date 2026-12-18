@@ -1285,7 +1285,13 @@ namespace AbyssGame
             if (_pvpRow2Container != null && _pvpRow2Container.activeSelf != is2v2)
                 _pvpRow2Container.SetActive(is2v2);
 
-            void UpdateFighterBar(ActorUnit u, Image port, Text nameTxt, RectTransform hpFill, Text hpTxt, bool rightSide)
+            int localTeam = (dw != null && dw.LocalHero != null) ? dw.LocalHero.CombatFaction : 0;
+            Color allyBarCol = new Color(0.16f, 0.78f, 0.36f, 1f);
+            Color enemyBarCol = new Color(0.88f, 0.14f, 0.16f, 1f);
+            Color allyNameCol = new Color(0.56f, 0.98f, 0.66f, 1f);
+            Color enemyNameCol = new Color(1.0f, 0.44f, 0.40f, 1f);
+
+            void UpdateFighterBar(ActorUnit u, Image port, Text nameTxt, RectTransform hpFill, Text hpTxt, bool rightSide, bool isEnemyTeam)
             {
                 if (u == null || nameTxt == null) return;
                 if (port != null && u.HeroClass != null)
@@ -1293,6 +1299,12 @@ namespace AbyssGame
                     port.sprite = GameUIKit.GetClassIcon(u.HeroClass.id);
                     port.color = u.IsDead ? new Color(0.45f, 0.38f, 0.38f, 0.72f) : Color.white;
                 }
+                if (hpFill != null)
+                {
+                    var fillImg = hpFill.GetComponent<Image>();
+                    if (fillImg != null) fillImg.color = isEnemyTeam ? enemyBarCol : allyBarCol;
+                }
+                nameTxt.color = isEnemyTeam ? enemyNameCol : allyNameCol;
                 string deadTag = u.IsDead ? " <color=#FF5858>[GỤC]</color>" : "";
                 string healPip = $"<size=10><color=#7CE89A>[{u.PvpHealsRemaining}/3]</color></size>";
                 nameTxt.text = rightSide
@@ -1308,12 +1320,15 @@ namespace AbyssGame
             ActorUnit t1A = arena.Team1Fighters.Count > 0 ? arena.Team1Fighters[0] : null;
             ActorUnit t1B = arena.Team1Fighters.Count > 1 ? arena.Team1Fighters[1] : null;
 
-            UpdateFighterBar(t0A, _pvpP0Portrait, _pvpP0NameTxt, _pvpP0HpFill, _pvpP0HpTxt, rightSide: false);
-            UpdateFighterBar(t1A, _pvpP1Portrait, _pvpP1NameTxt, _pvpP1HpFill, _pvpP1HpTxt, rightSide: true);
+            bool team0IsEnemy = (localTeam != 0);
+            bool team1IsEnemy = (localTeam != 1);
+
+            UpdateFighterBar(t0A, _pvpP0Portrait, _pvpP0NameTxt, _pvpP0HpFill, _pvpP0HpTxt, rightSide: false, isEnemyTeam: team0IsEnemy);
+            UpdateFighterBar(t1A, _pvpP1Portrait, _pvpP1NameTxt, _pvpP1HpFill, _pvpP1HpTxt, rightSide: true, isEnemyTeam: team1IsEnemy);
             if (is2v2)
             {
-                UpdateFighterBar(t0B, _pvpP0BPortrait, _pvpP0BNameTxt, _pvpP0BHpFill, _pvpP0BHpTxt, rightSide: false);
-                UpdateFighterBar(t1B, _pvpP1BPortrait, _pvpP1BNameTxt, _pvpP1BHpFill, _pvpP1BHpTxt, rightSide: true);
+                UpdateFighterBar(t0B, _pvpP0BPortrait, _pvpP0BNameTxt, _pvpP0BHpFill, _pvpP0BHpTxt, rightSide: false, isEnemyTeam: team0IsEnemy);
+                UpdateFighterBar(t1B, _pvpP1BPortrait, _pvpP1BNameTxt, _pvpP1BHpFill, _pvpP1BHpTxt, rightSide: true, isEnemyTeam: team1IsEnemy);
             }
 
             if (_pvpRoundTxt != null)

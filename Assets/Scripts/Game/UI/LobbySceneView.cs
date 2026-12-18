@@ -45,6 +45,7 @@ namespace AbyssGame
         [SerializeField] private Image[] _readyIcons = new Image[4];
         [SerializeField] private Button[] _prevClassBtns = new Button[4];
         [SerializeField] private Button[] _nextClassBtns = new Button[4];
+        [SerializeField] private Button[] _swapTeamBtns = new Button[4];
         [SerializeField] private Transform _stageRoot;
         [SerializeField] private GameObject[] _stageModels = new GameObject[4];
         [SerializeField] private int[] _stageBakedClassIds = new int[] { -1, -1, -1, -1 };
@@ -321,6 +322,11 @@ namespace AbyssGame
 
                 var btnIc = _readyBtns[i].transform.Find("BtnIcon")?.GetComponent<Image>();
                 _readyIcons[i] = btnIc;
+
+                // Dedicated per-card Team Swap button shown above card in 2v2 mode (both Host & Online Client can switch teams!)
+                _swapTeamBtns[i] = GameUIKit.MakeStyledButton("SwapTeamBtn", card.transform, "⇄ ĐỔI PHE", 11, UIButtonStyle.Tab,
+                    new Vector2(0.14f, 1.015f), new Vector2(0.86f, 1.135f), Vector2.zero, Vector2.zero, null);
+                _swapTeamBtns[i].gameObject.SetActive(false);
             }
 
             _accountModal = GameUIKit.BuildAccountModal(root, RefreshUI, allowSkipClose: true);
@@ -412,6 +418,21 @@ namespace AbyssGame
             }
             if (_pvpVsBadge != null && _pvpVsBadgeTxt == null)
                 _pvpVsBadgeTxt = _pvpVsBadge.transform.Find("VsTxt")?.GetComponent<Text>();
+
+            if (_swapTeamBtns == null || _swapTeamBtns.Length != 4)
+                _swapTeamBtns = new Button[4];
+            for (int i = 0; i < 4; i++)
+            {
+                if (_swapTeamBtns[i] == null && _slotCards[i] != null)
+                {
+                    var existingSwapBtn = _slotCards[i].transform.Find("SwapTeamBtn")?.GetComponent<Button>();
+                    _swapTeamBtns[i] = existingSwapBtn != null
+                        ? existingSwapBtn
+                        : GameUIKit.MakeStyledButton("SwapTeamBtn", _slotCards[i].transform, "⇄ ĐỔI PHE", 11, UIButtonStyle.Tab,
+                            new Vector2(0.14f, 1.015f), new Vector2(0.86f, 1.135f), Vector2.zero, Vector2.zero, null);
+                    _swapTeamBtns[i].gameObject.SetActive(false);
+                }
+            }
         }
 
         private void WireLobbyCallbacksAndEvents()
@@ -494,10 +515,8 @@ namespace AbyssGame
             });
             GameUIKit.RebindButton(_btnSwapTeams2v2, () =>
             {
-                if (LanRoomBridge.I.IsConnectedClient || !GameSession.I.IsPvp2v2) return;
-                // Cycle Slot 1 -> Slot 2 -> Slot 3 -> Slot 1 so players/bots can quickly shuffle partner vs opponents
-                LanRoomBridge.I.SwapLobbySlotsAsHost(1, 2);
-                LanRoomBridge.I.SwapLobbySlotsAsHost(2, 3);
+                if (!GameSession.I.IsPvp2v2) return;
+                LanRoomBridge.I.RequestSwapSlotTeam(LanRoomBridge.I.LocalSlotIndex);
                 RefreshUI();
             });
             for (int i = 0; i < 4; i++)
@@ -612,6 +631,15 @@ namespace AbyssGame
                         LanRoomBridge.I.BroadcastFromHost();
                     RefreshUI();
                 });
+                if (_swapTeamBtns != null && i < _swapTeamBtns.Length && _swapTeamBtns[i] != null)
+                {
+                    GameUIKit.RebindButton(_swapTeamBtns[i], () =>
+                    {
+                        if (!GameSession.I.IsPvp2v2) return;
+                        LanRoomBridge.I.RequestSwapSlotTeam(slot);
+                        RefreshUI();
+                    });
+                }
             }
 
             GameSession.I.OnPartyChanged -= RefreshUI;
@@ -771,12 +799,20 @@ namespace AbyssGame
             if (_pvpMapDescTxt != null)
             {
                 _pvpMapDescTxt.text = is2v2
-                    ? "• Đấu đội 2 vs 2: Slot 1-2 [ĐỘI VÀNG] vs Slot 3-4 [ĐỘI ĐỎ]\n" +
-                      "• Giới hạn 3 lần hồi máu/hiệp • [G] Đỡ Đòn • [C] Giải Khống Chế\n" +
-                      "• Hỗ trợ 2–4 Người Online mã 6 số, slot trống tự ghép Bot AI"
+                    ? "• Đấu đội 2 vs 2: Slot 1-2 [ĐỘI XANH] vs Slot 3-4 [ĐỘI ĐỎ]\n" +
+                      "• Bấm [⇄ ĐỔI PHE] trên thẻ nhân vật để tự đổi đội bất cứ lúc nào\n" +
+                      "• Giới hạn 3 lần hồi máu/hiệp • [G] Đỡ Đòn • [C] Giải Khống Chế"
                     : "• Sân đấu bát giác đối xứng 28m + 4 trụ đá chiến thuật\n" +
                       "• Giới hạn 3 lần hồi máu/hiệp • [G] Đỡ Đòn • [C] Giải Khống Chế\n" +
                       "• Tạo Phòng Online lấy mã 6 số, hoặc vào đấu tập với Bot AI";
+            }
+            if (_btnSwapTeams2v2 != null)
+            {
+                var swLbl = _btnSwapTeams2v2.transform.Find("Label")?.GetComponent<Text>();
+                if (swLbl != null)
+                    swLbl.text = (playing && LanRoomBridge.I.LocalSlotIndex < 2)
+                        ? "⇄ CHUYỂN TÔI SANG ĐỘI ĐỎ (2v2)"
+                        : "⇄ CHUYỂN TÔI SANG ĐỘI XANH (2v2)";
             }
             if (_btnBo1 != null) GameUIKit.SetButtonStyle(_btnBo1, pvpBo == 1 ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
             if (_btnBo3 != null) GameUIKit.SetButtonStyle(_btnBo3, pvpBo == 3 ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
@@ -832,13 +868,27 @@ namespace AbyssGame
                     _slotPortraits[i].sprite = GameUIKit.GetClassIcon(m.classId);
 
                 string sideTag = is2v2
-                    ? (i < 2 ? "<color=#F8DC85>[ĐỘI VÀNG]</color> " : "<color=#FF6E64>[ĐỘI ĐỎ]</color> ")
+                    ? (i < 2 ? "<color=#54F07C>[ĐỘI XANH]</color> " : "<color=#FF5854>[ĐỘI ĐỎ]</color> ")
                     : (isPvp
-                        ? (i == 0 ? "<color=#F8DC85>[PHE VÀNG]</color> " : "<color=#FF6E64>[PHE ĐỎ]</color> ")
+                        ? (i == 0 ? "<color=#54F07C>[PHE XANH]</color> " : "<color=#FF5854>[PHE ĐỎ]</color> ")
                         : "");
+                bool isMine = playing && i == LanRoomBridge.I.LocalSlotIndex;
+                string meTag = isMine ? " <color=#FFE478>(BẠN)</color>" : "";
                 int dispLvl = (isPvp && pvpBal) ? 20 : m.level;
-                if (_slotTitleTxts[i] != null) _slotTitleTxts[i].text = $"{sideTag}{m.playerName}\n<size=13><color=#EDE0BA>Cấp {dispLvl}</color></size>";
+                if (_slotTitleTxts[i] != null) _slotTitleTxts[i].text = $"{sideTag}{m.playerName}{meTag}\n<size=13><color=#EDE0BA>Cấp {dispLvl}</color></size>";
                 if (_slotSubTxts[i] != null) _slotSubTxts[i].text = $"<color=#F8DC85>{cls.name} — {buildName}</color>\n<size=12><color=#BDA685>{cls.roleText}</color></size>";
+
+                if (_swapTeamBtns != null && i < _swapTeamBtns.Length && _swapTeamBtns[i] != null)
+                {
+                    bool canSwapThis = is2v2 && (!playing || !LanRoomBridge.I.IsConnectedClient || i == LanRoomBridge.I.LocalSlotIndex);
+                    _swapTeamBtns[i].gameObject.SetActive(canSwapThis);
+                    if (canSwapThis)
+                    {
+                        var stLbl = _swapTeamBtns[i].transform.Find("Label")?.GetComponent<Text>();
+                        if (stLbl != null)
+                            stLbl.text = i < 2 ? "⇄ SANG ĐỘI ĐỎ" : "⇄ SANG ĐỘI XANH";
+                    }
+                }
 
                 if (_readyBtns[i] != null)
                 {

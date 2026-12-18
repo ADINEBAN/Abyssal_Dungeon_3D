@@ -93,6 +93,13 @@ namespace AbyssGame
         public void EnqueueText(string json)
         {
             if (_disposed || string.IsNullOrEmpty(json)) return;
+            // Prevent latency snowballing if network stalls: drop stale snapshot packets once queue backs up
+            if (_outbox.Count >= 12 &&
+                (json.IndexOf("\"op\":\"world_snap\"", StringComparison.Ordinal) >= 0 ||
+                 json.IndexOf("\"op\":\"hero_state\"", StringComparison.Ordinal) >= 0))
+            {
+                return;
+            }
             _outbox.Enqueue(Encoding.UTF8.GetBytes(json));
             try { _sendSignal.Release(); } catch { }
         }
