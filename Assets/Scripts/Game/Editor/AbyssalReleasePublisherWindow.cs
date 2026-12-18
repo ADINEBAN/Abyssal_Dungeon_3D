@@ -121,7 +121,6 @@ namespace AbyssGame.Editor
             {
                 string raw = File.ReadAllText(reqPath, Encoding.UTF8);
                 req = JsonUtility.FromJson<AutoBuildRequestDto>(raw);
-                File.Delete(reqPath);
             }
             catch (Exception ex)
             {
@@ -130,6 +129,22 @@ namespace AbyssGame.Editor
             }
 
             if (req == null) return;
+
+            // Stage 1: Always force AssetDatabase.Refresh BEFORE building so any newly edited C# scripts
+            // compile & reload the Editor domain first (prevents Editor vs Player class layout mismatch!).
+            string reqKey = string.IsNullOrEmpty(req.requestId) ? "auto" : req.requestId;
+            if (!string.Equals(SessionState.GetString("AbyssalAutoBuildRefreshedId", ""), reqKey, StringComparison.Ordinal))
+            {
+                SessionState.SetString("AbyssalAutoBuildRefreshedId", reqKey);
+                Debug.Log("[AbyssalRelease] Refreshing & compiling scripts before Win64 build...");
+                AssetDatabase.Refresh(ImportAssetOptions.ForceUpdate);
+                _nextPollTime = EditorApplication.timeSinceStartup + 1.25;
+                return;
+            }
+
+            try { File.Delete(reqPath); } catch { }
+            SessionState.EraseString("AbyssalAutoBuildRefreshedId");
+
             _autoBuildInProgress = true;
             try
             {
