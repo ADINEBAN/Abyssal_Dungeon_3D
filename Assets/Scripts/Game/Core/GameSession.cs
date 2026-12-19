@@ -341,6 +341,8 @@ namespace AbyssGame
         public int GetPvpTeamForSlot(int slotIndex) => IsPvp2v2 ? (slotIndex < 2 ? 0 : 1) : (slotIndex == 0 ? 0 : 1);
         public string CurrentUsername { get; private set; } = "";
         public bool HasLoggedInAccount => !string.IsNullOrEmpty(CurrentUsername);
+        public bool IsSupabaseCloudEnabled => Application.isPlaying && SupabaseAccountService.I != null && SupabaseAccountService.I.IsConfigured;
+        public bool IsUsingSupabaseSession => Application.isPlaying && SupabaseAccountService.I != null && SupabaseAccountService.I.HasActiveSession;
 
         public event Action OnProfileChanged;
         public event Action OnPartyChanged;
@@ -500,8 +502,135 @@ namespace AbyssGame
         public void LogoutAccount()
         {
             CurrentUsername = "";
+            if (Application.isPlaying && SupabaseAccountService.I != null)
+                SupabaseAccountService.I.ClearSession();
             SaveAccountRegistry();
             OnProfileChanged?.Invoke();
+        }
+
+        public void RegisterAccountAsync(string username, string password, Action<bool, string> onComplete)
+        {
+            string cleanUser = (username ?? "").Trim();
+            string cleanPass = password ?? "";
+            if (cleanUser.Length < 2 || cleanUser.Length > 18)
+            {
+                onComplete?.Invoke(false, "Tên đăng nhập phải từ 2 đến 18 ký tự.");
+                return;
+            }
+
+            if (!IsSupabaseCloudEnabled)
+            {
+                bool ok = RegisterAccount(cleanUser, cleanPass, out string localMsg);
+                onComplete?.Invoke(ok, localMsg);
+                return;
+            }
+
+            if (cleanPass.Length < 6)
+            {
+                onComplete?.Invoke(false, "Mật khẩu Supabase phải có ít nhất 6 ký tự.");
+                return;
+            }
+
+            bool inheritGuestProgress = !HasLoggedInAccount && _accountRegistry.accounts.Count == 0 && Profile != null;
+            PersistentProfile seedProfile = inheritGuestProgress ? Profile : new PersistentProfile();
+            seedProfile.heroName = cleanUser;
+
+            SupabaseAccountService.I.SignUp(cleanUser, cleanPass, seedProfile, (ok, msg, savedProfile) =>
+            {
+                if (!ok)
+                {
+                    onComplete?.Invoke(false, msg);
+                    return;
+                }
+
+                RememberLocalQuickPickAccount(cleanUser, cleanPass);
+                CurrentUsername = cleanUser;
+                SaveAccountRegistry();
+
+                Profile = savedProfile ?? seedProfile;
+                Profile.heroName = cleanUser;
+                EnsureSkillRanksValid();
+                SaveProfileLocalOnly();
+                ApplyLocalUsernameToParty();
+
+                OnProfileChanged?.Invoke();
+                NotifyPartyChanged();
+                onComplete?.Invoke(true, msg);
+            });
+        }
+
+        public void LoginAccountAsync(string username, string password, Action<bool, string> onComplete)
+        {
+            string cleanUser = (username ?? "").Trim();
+            string cleanPass = password ?? "";
+            if (cleanUser.Length < 2 || cleanUser.Length > 18)
+            {
+                onComplete?.Invoke(false, "Tên đăng nhập phải từ 2 đến 18 ký tự.");
+                return;
+            }
+
+            if (!IsSupabaseCloudEnabled)
+            {
+                bool ok = LoginAccount(cleanUser, cleanPass, out string localMsg);
+                onComplete?.Invoke(ok, localMsg);
+                return;
+            }
+
+            if (cleanPass.Length < 6)
+            {
+                onComplete?.Invoke(false, "Mật khẩu Supabase phải có ít nhất 6 ký tự.");
+                return;
+            }
+
+            SupabaseAccountService.I.SignIn(cleanUser, cleanPass, (ok, msg, cloudProfile) =>
+            {
+                if (!ok)
+                {
+                    onComplete?.Invoke(false, msg);
+                    return;
+                }
+
+                string resolvedUser = (cloudProfile != null && !string.IsNullOrWhiteSpace(cloudProfile.heroName))
+                    ? cloudProfile.heroName
+                    : cleanUser;
+                RememberLocalQuickPickAccount(resolvedUser, cleanPass);
+                CurrentUsername = resolvedUser;
+                SaveAccountRegistry();
+
+                Profile = cloudProfile ?? new PersistentProfile();
+                Profile.heroName = resolvedUser;
+                if (Profile.cameraDistance < 3.4f || Profile.cameraDistance > 15f)
+                    Profile.cameraDistance = 7.8f;
+                EnsureSkillRanksValid();
+                AudioListener.volume = Profile.masterVol;
+                SaveProfileLocalOnly();
+                ApplyLocalUsernameToParty();
+
+                OnProfileChanged?.Invoke();
+                NotifyPartyChanged();
+                onComplete?.Invoke(true, msg);
+            });
+        }
+
+        private void RememberLocalQuickPickAccount(string username, string password)
+        {
+            string key = NormalizeAccountKey(username);
+            var existing = _accountRegistry.accounts.Find(a => a != null && a.normalizedKey == key);
+            string hash = HashPassword(key, password);
+            if (existing != null)
+            {
+                existing.username = username;
+                existing.passwordHash = hash;
+            }
+            else
+            {
+                _accountRegistry.accounts.Add(new AccountRecord
+                {
+                    username = username,
+                    normalizedKey = key,
+                    passwordHash = hash
+                });
+            }
         }
 
         private void ApplyLocalUsernameToParty()
@@ -873,6 +1002,15 @@ namespace AbyssGame
         public void NotifyProfileChanged() => OnProfileChanged?.Invoke();
 
         public void SaveProfile()
+        {
+            SaveProfileLocalOnly();
+            if (Application.isPlaying && HasLoggedInAccount && SupabaseAccountService.I != null && SupabaseAccountService.I.HasActiveSession)
+            {
+                SupabaseAccountService.I.SyncProfileInBackground(CurrentUsername, Profile);
+            }
+        }
+
+        private void SaveProfileLocalOnly()
         {
             try
             {

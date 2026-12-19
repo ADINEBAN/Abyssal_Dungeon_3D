@@ -1569,7 +1569,7 @@ namespace AbyssGame
             userInput.characterLimit = 18;
 
             // Password Field
-            MakeText("PassLbl", modal.transform, "Mật khẩu (tối thiểu 3 ký tự):", 13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
+            MakeText("PassLbl", modal.transform, "Mật khẩu (tối thiểu 6 ký tự):", 13, FontStyle.Bold, ColParchment, TextAnchor.MiddleLeft,
                 new Vector2(0.06f, 1f), new Vector2(0.94f, 1f), new Vector2(2f, -260f), new Vector2(0f, -236f));
 
             var passBox = MakeStyledPanel("PassBox", modal.transform, UIPanelStyle.Inventory,
@@ -1616,26 +1616,56 @@ namespace AbyssGame
             Button skipBtn = modal.Find("SkipClose")?.GetComponent<Button>();
             InputField userInput = modal.Find("UserBox")?.GetComponent<InputField>();
             InputField passInput = modal.Find("PassBox")?.GetComponent<InputField>();
+            Text titleTxt = modal.Find("Title")?.GetComponent<Text>();
+            Text passLbl = modal.Find("PassLbl")?.GetComponent<Text>();
             Text statusTxt = modal.Find("StatusTxt")?.GetComponent<Text>();
             RectTransform savedAccountsRoot = modal.Find("SavedAccountsRow") as RectTransform;
 
             bool registerMode = !Application.isPlaying || GameSession.I.GetSavedAccountUsernames().Count == 0;
+            bool isBusy = false;
             if (Application.isPlaying && userInput != null && GameSession.I.HasLoggedInAccount)
                 userInput.text = GameSession.I.CurrentUsername;
+
+            Action<bool> setBusyState = busy =>
+            {
+                isBusy = busy;
+                if (submitBtn != null) submitBtn.interactable = !busy;
+                if (tabLogin != null) tabLogin.interactable = !busy;
+                if (tabReg != null) tabReg.interactable = !busy;
+                if (userInput != null) userInput.interactable = !busy;
+                if (passInput != null) passInput.interactable = !busy;
+            };
 
             Action refreshMode = null;
             refreshMode = () =>
             {
+                bool cloudOn = Application.isPlaying && GameSession.I != null && GameSession.I.IsSupabaseCloudEnabled;
+                if (titleTxt != null)
+                    titleTxt.text = cloudOn ? "TÀI KHOẢN THỢ SĂN  •  SUPABASE" : "TÀI KHOẢN THỢ SĂN";
+                if (passLbl != null)
+                    passLbl.text = cloudOn ? "Mật khẩu (tối thiểu 6 ký tự):" : "Mật khẩu (tối thiểu 3 ký tự):";
                 if (tabLogin != null) SetButtonStyle(tabLogin, registerMode ? UIButtonStyle.Secondary : UIButtonStyle.Selected);
                 if (tabReg != null) SetButtonStyle(tabReg, registerMode ? UIButtonStyle.Selected : UIButtonStyle.Secondary);
                 var sLbl = submitBtn != null ? submitBtn.transform.Find("Label")?.GetComponent<Text>() : null;
-                if (sLbl != null) sLbl.text = registerMode ? "TẠO TÀI KHOẢN & VÀO GAME" : "ĐĂNG NHẬP";
-                if (statusTxt != null)
+                if (sLbl != null)
+                    sLbl.text = isBusy
+                        ? "ĐANG KẾT NỐI SUPABASE..."
+                        : (registerMode ? "TẠO TÀI KHOẢN & VÀO GAME" : "ĐĂNG NHẬP");
+                if (statusTxt != null && !isBusy)
                 {
-                    statusTxt.color = ColMuted;
-                    statusTxt.text = registerMode
-                        ? "Tài khoản lưu riêng cấp độ, vàng & trang bị trên máy này."
-                        : "Chọn nhanh tên tài khoản đã lưu hoặc nhập bên dưới.";
+                    statusTxt.color = cloudOn ? new Color(0.62f, 0.88f, 0.96f) : ColMuted;
+                    if (cloudOn)
+                    {
+                        statusTxt.text = registerMode
+                            ? "Đăng ký lưu trên Supabase Cloud — đồng bộ cấp độ, vàng & trang bị mọi máy."
+                            : "Đăng nhập Supabase Cloud để tải lại toàn bộ tiến trình nhân vật.";
+                    }
+                    else
+                    {
+                        statusTxt.text = registerMode
+                            ? "Chế độ cục bộ (chưa điền SupabaseConfig.json) — lưu trên máy này."
+                            : "Chế độ cục bộ — chọn tài khoản đã lưu hoặc nhập bên dưới.";
+                    }
                 }
 
                 if (savedAccountsRoot != null)
@@ -1656,6 +1686,7 @@ namespace AbyssGame
                                 isCur ? UIButtonStyle.Selected : UIButtonStyle.Tab,
                                 new Vector2(i * step + 0.01f, 0f), new Vector2((i + 1) * step - 0.01f, 1f), Vector2.zero, Vector2.zero, () =>
                                 {
+                                    if (isBusy) return;
                                     if (userInput != null) userInput.text = uName;
                                     registerMode = false;
                                     refreshMode();
@@ -1664,36 +1695,54 @@ namespace AbyssGame
                     }
                     else
                     {
-                        MakeText("NoAcc", savedAccountsRoot, "Chưa có tài khoản lưu sẵn — hãy tạo tài khoản mới!", 11, FontStyle.Italic, ColMuted, TextAnchor.MiddleCenter,
+                        MakeText("NoAcc", savedAccountsRoot,
+                            cloudOn ? "Nhập tên đăng nhập & mật khẩu để đồng bộ Supabase Cloud." : "Chưa có tài khoản lưu sẵn — hãy tạo tài khoản mới!",
+                            11, FontStyle.Italic, ColMuted, TextAnchor.MiddleCenter,
                             Vector2.zero, Vector2.one, Vector2.zero, Vector2.zero);
                     }
                 }
             };
 
-            RebindButton(tabLogin, () => { registerMode = false; refreshMode(); });
-            RebindButton(tabReg, () => { registerMode = true; refreshMode(); });
+            RebindButton(tabLogin, () => { if (isBusy) return; registerMode = false; refreshMode(); });
+            RebindButton(tabReg, () => { if (isBusy) return; registerMode = true; refreshMode(); });
             RebindButton(submitBtn, () =>
             {
-                if (!Application.isPlaying || GameSession.I == null || userInput == null || passInput == null) return;
-                bool ok;
-                string msg;
-                if (registerMode)
-                    ok = GameSession.I.RegisterAccount(userInput.text, passInput.text, out msg);
-                else
-                    ok = GameSession.I.LoginAccount(userInput.text, passInput.text, out msg);
+                if (isBusy || !Application.isPlaying || GameSession.I == null || userInput == null || passInput == null) return;
+                bool cloudOn = GameSession.I.IsSupabaseCloudEnabled;
+                setBusyState(true);
+                var sLbl = submitBtn != null ? submitBtn.transform.Find("Label")?.GetComponent<Text>() : null;
+                if (sLbl != null && cloudOn) sLbl.text = "ĐANG KẾT NỐI SUPABASE...";
+                if (statusTxt != null && cloudOn)
+                {
+                    statusTxt.color = ColGoldBright;
+                    statusTxt.text = registerMode ? "Đang tạo tài khoản trên Supabase..." : "Đang xác thực & tải dữ liệu từ Supabase...";
+                }
 
-                if (statusTxt != null)
+                Action<bool, string> handleResult = (ok, msg) =>
                 {
-                    statusTxt.color = ok ? new Color(0.65f, 0.90f, 0.62f) : new Color(0.95f, 0.42f, 0.36f);
-                    statusTxt.text = msg;
-                }
-                if (ok)
-                {
-                    GameAudio.I?.PlaySfx(GameSfx.LevelUp, 0.75f);
-                    passInput.text = "";
-                    dimGo.SetActive(false);
-                    onAuthSuccess?.Invoke();
-                }
+                    if (dimGo == null) return;
+                    setBusyState(false);
+                    var lbl = submitBtn != null ? submitBtn.transform.Find("Label")?.GetComponent<Text>() : null;
+                    if (lbl != null) lbl.text = registerMode ? "TẠO TÀI KHOẢN & VÀO GAME" : "ĐĂNG NHẬP";
+
+                    if (statusTxt != null)
+                    {
+                        statusTxt.color = ok ? new Color(0.65f, 0.90f, 0.62f) : new Color(0.95f, 0.42f, 0.36f);
+                        statusTxt.text = msg;
+                    }
+                    if (ok)
+                    {
+                        GameAudio.I?.PlaySfx(GameSfx.LevelUp, 0.75f);
+                        if (passInput != null) passInput.text = "";
+                        dimGo.SetActive(false);
+                        onAuthSuccess?.Invoke();
+                    }
+                };
+
+                if (registerMode)
+                    GameSession.I.RegisterAccountAsync(userInput.text, passInput.text, handleResult);
+                else
+                    GameSession.I.LoginAccountAsync(userInput.text, passInput.text, handleResult);
             });
 
             if (skipBtn != null)
